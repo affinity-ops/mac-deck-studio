@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'">
+  <title>Mac Deck Studio</title>
+  <link rel="stylesheet" href="studio.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-mark" id="brandIcon" aria-hidden="true"></div>
+        <h1 class="app-title">Mac Deck Studio</h1>
+        <div class="status-pill" id="statusPill">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText">Starting bridge...</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <span class="last-event" id="lastEvent">Ready</span>
+        <button type="button" class="btn btn-ghost" id="btnAbout">About</button>
+        <button type="button" class="btn btn-secondary" id="btnSettings">Settings</button>
+        <button type="button" class="btn btn-secondary" id="btnShowOnEcho" title="Switch Echo Show 5 to the currently selected page">
+          Show Page on Echo
+        </button>
+        <button type="button" class="btn btn-primary" id="btnSaveSync">
+          <span class="dirty-dot hidden" id="dirtyDot"></span>
+          <span id="saveLabel">Synced</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="stage-pane" aria-label="Echo Show 5 Deck Preview">
+        <div class="pages-bar">
+          <div class="page-tabs" id="pageTabs" role="tablist" aria-label="Deck Pages"></div>
+          <div class="page-actions">
+            <div class="new-page-form hidden" id="newPageForm">
+              <input type="text" id="newPageInput" class="input-compact" placeholder="page-name" maxlength="32" autocomplete="off">
+              <button type="button" class="btn btn-primary btn-sm" id="btnCreatePageConfirm">Add</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnCreatePageCancel">Cancel</button>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnNewPage">+ Page</button>
+            <button type="button" class="btn btn-danger-ghost btn-sm" id="btnDeletePage" title="Delete current page">Delete Page</button>
+          </div>
+        </div>
+
+        <div class="hardware-stage">
+          <div class="echo-bezel">
+            <div class="echo-camera" aria-hidden="true"></div>
+            <div class="echo-screen">
+              <div class="deck-grid" id="deckGrid" role="grid" aria-label="Macro Deck Grid"></div>
+            </div>
+          </div>
+          <div class="stage-footer">
+            <span class="stage-meta" id="bridgeEndpoint">Waiting...</span>
+            <button type="button" class="credit-link" id="btnFooterAbout">Free tool by Patrick Matthews · Affinity Smart AI (ASAI)</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="inspector-pane" aria-label="Tile Inspector">
+        <div class="inspector-header">
+          <div>
+            <h2 class="inspector-title" id="slotHeading">Row 1 · Col 1</h2>
+            <p class="inspector-sub" id="slotSub">Select a tile or click an empty slot</p>
+          </div>
+          <div class="inspector-header-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnTestAction">Test</button>
+            <button type="button" class="btn btn-danger-ghost btn-sm" id="btnClearSlot">Clear</button>
+          </div>
+        </div>
+
+        <div class="inspector-body" id="inspectorBody">
+          <div class="field-group">
+            <label class="field-label" for="actionTypeTabs">Action Type</label>
+            <div class="segmented" id="actionTypeTabs" role="tablist">
+              <button type="button" class="seg-btn" data-type="open_app">Mac App</button>
+              <button type="button" class="seg-btn" data-type="open_url">Website</button>
+              <button type="button" class="seg-btn" data-type="media">Media</button>
+              <button type="button" class="seg-btn" data-type="page">Page</button>
+            </div>
+          </div>
+
+          <div class="field-group" id="panelApp">
+            <label class="field-label" for="appSearchInput">Installed Mac Applications</label>
+            <input type="search" id="appSearchInput" class="input" placeholder="Search /Applications (e.g. Spotify, Chrome, OBS)..." autocomplete="off">
+            <div class="picker-list" id="appPickerList" role="listbox" aria-label="Installed Applications"></div>
+          </div>
+
+          <div class="field-group hidden" id="panelUrl">
+            <label class="field-label" for="urlInput">Website URL</label>
+            <input type="url" id="urlInput" class="input" placeholder="https://www.youtube.com" autocomplete="off">
+            <div class="preset-row" id="urlPresets"></div>
+          </div>
+
+          <div class="field-group hidden" id="panelMedia">
+            <label class="field-label">Media &amp; System Control</label>
+            <div class="picker-list picker-list-sm" id="mediaPickerList" role="listbox" aria-label="Media Controls"></div>
+          </div>
+
+          <div class="field-group hidden" id="panelPage">
+            <label class="field-label" for="targetPageSelect">Target Page</label>
+            <select id="targetPageSelect" class="input"></select>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="field-group">
+            <label class="field-label" for="labelInput">Button Label</label>
+            <input type="text" id="labelInput" class="input" maxlength="24" placeholder="Button name" autocomplete="off">
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Tile Color</label>
+            <div class="color-row">
+              <div class="swatches" id="colorSwatches"></div>
+              <label class="color-custom" title="Custom hex color">
+                <input type="color" id="colorPicker" value="#1DB954">
+                <span class="mono-tag" id="colorHexValue">#1DB954</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="field-group hidden" id="panelSymbol">
+            <label class="field-label">SF Symbol Icon</label>
+            <div class="symbol-grid" id="symbolGrid"></div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop hidden" id="settingsBackdrop" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title" id="settingsTitle">Bridge Settings</h2>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCloseSettings">Close</button>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <label class="field-label" for="settingsAllowedIps">Allowed Device IPs (comma-separated)</label>
+          <input type="text" id="settingsAllowedIps" class="input" placeholder="192.168.0.129" autocomplete="off">
+          <span class="field-hint">Explicit device IPs permitted to connect to your Mac Deck Bridge.</span>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="settingsAllowPrivateLan">
+          <span>Allow any device on my local Wi-Fi (192.168.x.x / 10.x.x.x)</span>
+        </label>
+        <div class="field-group">
+          <label class="field-label" for="settingsPort">Bridge Port</label>
+          <input type="number" id="settingsPort" class="input" min="1024" max="65535" value="8191">
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="settingsOpenAtLogin">
+          <span>Start Mac Deck Studio automatically when I log in</span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btnCancelSettings">Cancel</button>
+        <button type="button" class="btn btn-primary" id="btnSaveSettings">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- About Modal -->
+  <div class="modal-backdrop hidden" id="aboutBackdrop" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title" id="aboutTitle">About Mac Deck Studio</h2>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCloseAbout">Close</button>
+      </div>
+      <div class="modal-body about-body">
+        <div class="about-hero">
+          <div class="about-icon" id="aboutIcon" aria-hidden="true"></div>
+          <div>
+            <h3 class="about-name">Mac Deck Studio</h3>
+            <p class="about-version">Version 1.0.0 · Free &amp; Open Source (MIT)</p>
+          </div>
+        </div>
+        <p class="about-copy">
+          Native macOS bridge and visual deck studio for Macro Deck Client on repurposed Echo Show 5 displays, Android tablets, and phones—built for both Intel and Apple Silicon Macs.
+        </p>
+        <div class="about-credit-box">
+          <div class="about-credit-line">Created by <strong>Patrick Matthews</strong></div>
+          <div class="about-credit-sub">Affinity Smart AI (ASAI) · affinitysmartai.co.uk</div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btnDismissAbout">Done</button>
+        <button type="button" class="btn btn-primary" id="btnVisitAsai">Visit affinitysmartai.co.uk</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-region" id="toastRegion" aria-live="polite"></div>
+  <script src="studio.js" defer></script>
+</body>
+</html>

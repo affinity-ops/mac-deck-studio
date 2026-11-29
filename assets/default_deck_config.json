@@ -1,0 +1,43 @@
+{
+  "grid": {
+    "rows": 3,
+    "columns": 5,
+    "button_spacing": 12,
+    "button_radius": 22,
+    "button_background": true
+  },
+  "default_page": "home",
+  "pages": {
+    "home": [
+      { "row": 0, "col": 0, "label": "Safari", "color": "#0A84FF", "app": "Safari", "action": { "type": "open_app", "app": "Safari" } },
+      { "row": 0, "col": 1, "label": "YouTube", "color": "#E52D27", "symbol": "play.rectangle.fill", "action": { "type": "open_url", "url": "https://www.youtube.com" } },
+      { "row": 0, "col": 2, "label": "Music", "color": "#FA243C", "app": "Music", "action": { "type": "open_app", "app": "Music" } },
+      { "row": 0, "col": 3, "label": "Finder", "color": "#1D4ED8", "app": "Finder", "action": { "type": "open_app", "app": "Finder" } },
+      { "row": 0, "col": 4, "label": "ASAI", "color": "#5B4CE2", "symbol": "sparkles", "action": { "type": "open_url", "url": "https://affinitysmartai.co.uk" } },
+
+      { "row": 1, "col": 0, "label": "Notes", "color": "#D97706", "app": "Notes", "action": { "type": "open_app", "app": "Notes" } },
+      { "row": 1, "col": 1, "label": "Calendar", "color": "#DC2626", "app": "Calendar", "action": { "type": "open_app", "app": "Calendar" } },
+      { "row": 1, "col": 2, "label": "Terminal", "color": "#24292F", "app": "Terminal", "action": { "type": "open_app", "app": "Terminal" } },
+      { "row": 1, "col": 3, "label": "Calculator", "color": "#334155", "app": "Calculator", "action": { "type": "open_app", "app": "Calculator" } },
+      { "row": 1, "col": 4, "label": "Activity", "color": "#374151", "app": "Activity Monitor", "action": { "type": "open_app", "app": "Activity Monitor" } },
+
+      { "row": 2, "col": 0, "label": "Prev", "color": "#334155", "symbol": "backward.fill", "action": { "type": "media", "cmd": "prev" } },
+      { "row": 2, "col": 1, "label": "Play/Pause", "color": "#16A34A", "symbol": "playpause.fill", "action": { "type": "media", "cmd": "play_pause" } },
+      { "row": 2, "col": 2, "label": "Next", "color": "#334155", "symbol": "forward.fill", "action": { "type": "media", "cmd": "next" } },
+      { "row": 2, "col": 3, "label": "Mute", "color": "#B91C1C", "symbol": "speaker.slash.fill", "action": { "type": "media", "cmd": "mute" } },
+      { "row": 2, "col": 4, "label": "Pages", "color": "#7C3AED", "symbol": "square.grid.2x2.fill", "action": { "type": "page", "page": "__pages__" } }
+    ],
+    "controls": [
+      { "row": 0, "col": 0, "label": "Vol -", "color": "#334155", "symbol": "speaker.wave.1.fill", "action": { "type": "media", "cmd": "vol_down" } },
+      { "row": 0, "col": 1, "label": "Vol +", "color": "#334155", "symbol": "speaker.wave.3.fill", "action": { "type": "media", "cmd": "vol_up" } },
+      { "row": 0, "col": 2, "label": "Mute", "color": "#B91C1C", "symbol": "speaker.slash.fill", "action": { "type": "media", "cmd": "mute" } },
+      { "row": 0, "col": 3, "label": "Screenshot", "color": "#0284C7", "symbol": "camera.fill", "action": { "type": "media", "cmd": "screenshot" } },
+      { "row": 0, "col": 4, "label": "Home", "color": "#0F766E", "symbol": "house.fill", "action": { "type": "page", "page": "home" } },
+
+      { "row": 1, "col": 0, "label": "Mission Ctrl", "color": "#2563EB", "symbol": "rectangle.3.group.fill", "action": { "type": "media", "cmd": "mission_control" } },
+      { "row": 1, "col": 1, "label": "Sleep Disp.", "color": "#1E293B", "symbol": "moon.fill", "action": { "type": "media", "cmd": "sleep_display" } },
+
+      { "row": 2, "col": 4, "label": "Pages", "color": "#7C3AED", "symbol": "square.grid.2x2.fill", "action": { "type": "page", "page": "__pages__" } }
+    ]
+  }
+}

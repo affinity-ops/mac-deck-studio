@@ -1,0 +1,785 @@
+"use strict";
+
+(() => {
+  const COLOR_SWATCHES = [
+    "#1DB954", "#E52D27", "#1A73E8", "#0A84FF", "#5B4CE2",
+    "#7C3AED", "#D97757", "#E86F00", "#0F766E", "#16A34A",
+    "#B91C1C", "#334155", "#24292F", "#1E293B"
+  ];
+
+  const URL_PRESETS = [
+    { label: "YouTube", url: "https://www.youtube.com", color: "#E52D27", symbol: "play.rectangle.fill" },
+    { label: "Gmail", url: "https://mail.google.com", color: "#D93025", symbol: "envelope.fill" },
+    { label: "GitHub", url: "https://github.com", color: "#24292F", symbol: "chevron.left.forwardslash.chevron.right" },
+    { label: "Calendar", url: "https://calendar.google.com", color: "#1A73E8", symbol: "sparkles" },
+    { label: "ChatGPT", url: "https://chatgpt.com", color: "#0F766E", symbol: "message.fill" },
+    { label: "Netflix", url: "https://www.netflix.com", color: "#B91C1C", symbol: "video.fill" }
+  ];
+
+  const api = window.macDeck;
+
+  const state = {
+    config: null,
+    previews: {},
+    apps: [],
+    mediaActions: [],
+    symbols: [],
+    currentPage: "home",
+    selected: { row: 0, col: 0 },
+    dirty: false,
+    dirtySlots: new Set(),
+    saving: false,
+    dragSource: null
+  };
+
+  const els = {
+    brandIcon: document.getElementById("brandIcon"),
+    statusDot: document.getElementById("statusDot"),
+    statusText: document.getElementById("statusText"),
+    lastEvent: document.getElementById("lastEvent"),
+    bridgeEndpoint: document.getElementById("bridgeEndpoint"),
+    btnAbout: document.getElementById("btnAbout"),
+    btnFooterAbout: document.getElementById("btnFooterAbout"),
+    btnSettings: document.getElementById("btnSettings"),
+    btnShowOnEcho: document.getElementById("btnShowOnEcho"),
+    btnSaveSync: document.getElementById("btnSaveSync"),
+    dirtyDot: document.getElementById("dirtyDot"),
+    saveLabel: document.getElementById("saveLabel"),
+    pageTabs: document.getElementById("pageTabs"),
+    btnNewPage: document.getElementById("btnNewPage"),
+    btnDeletePage: document.getElementById("btnDeletePage"),
+    newPageForm: document.getElementById("newPageForm"),
+    newPageInput: document.getElementById("newPageInput"),
+    btnCreatePageConfirm: document.getElementById("btnCreatePageConfirm"),
+    btnCreatePageCancel: document.getElementById("btnCreatePageCancel"),
+    deckGrid: document.getElementById("deckGrid"),
+    slotHeading: document.getElementById("slotHeading"),
+    slotSub: document.getElementById("slotSub"),
+    btnTestAction: document.getElementById("btnTestAction"),
+    btnClearSlot: document.getElementById("btnClearSlot"),
+    actionTypeTabs: document.getElementById("actionTypeTabs"),
+    panelApp: document.getElementById("panelApp"),
+    panelUrl: document.getElementById("panelUrl"),
+    panelMedia: document.getElementById("panelMedia"),
+    panelPage: document.getElementById("panelPage"),
+    panelSymbol: document.getElementById("panelSymbol"),
+    appSearchInput: document.getElementById("appSearchInput"),
+    appPickerList: document.getElementById("appPickerList"),
+    urlInput: document.getElementById("urlInput"),
+    urlPresets: document.getElementById("urlPresets"),
+    mediaPickerList: document.getElementById("mediaPickerList"),
+    targetPageSelect: document.getElementById("targetPageSelect"),
+    labelInput: document.getElementById("labelInput"),
+    colorSwatches: document.getElementById("colorSwatches"),
+    colorPicker: document.getElementById("colorPicker"),
+    colorHexValue: document.getElementById("colorHexValue"),
+    symbolGrid: document.getElementById("symbolGrid"),
+    settingsBackdrop: document.getElementById("settingsBackdrop"),
+    settingsAllowedIps: document.getElementById("settingsAllowedIps"),
+    settingsAllowPrivateLan: document.getElementById("settingsAllowPrivateLan"),
+    settingsPort: document.getElementById("settingsPort"),
+    settingsOpenAtLogin: document.getElementById("settingsOpenAtLogin"),
+    btnCloseSettings: document.getElementById("btnCloseSettings"),
+    btnCancelSettings: document.getElementById("btnCancelSettings"),
+    btnSaveSettings: document.getElementById("btnSaveSettings"),
+    aboutBackdrop: document.getElementById("aboutBackdrop"),
+    aboutIcon: document.getElementById("aboutIcon"),
+    btnCloseAbout: document.getElementById("btnCloseAbout"),
+    btnDismissAbout: document.getElementById("btnDismissAbout"),
+    btnVisitAsai: document.getElementById("btnVisitAsai"),
+    toastRegion: document.getElementById("toastRegion")
+  };
+
+  function mountBrandSvg() {
+    const svgText =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">' +
+      '<rect x="1.5" y="2.5" width="3.5" height="4.5" rx="1" fill="currentColor"/>' +
+      '<rect x="6.25" y="2.5" width="3.5" height="4.5" rx="1" fill="currentColor" opacity="0.72"/>' +
+      '<rect x="11" y="2.5" width="3.5" height="4.5" rx="1" fill="currentColor" opacity="0.45"/>' +
+      '<rect x="1.5" y="9" width="3.5" height="4.5" rx="1" fill="currentColor" opacity="0.55"/>' +
+      '<rect x="6.25" y="9" width="3.5" height="4.5" rx="1" fill="currentColor"/>' +
+      '<rect x="11" y="9" width="3.5" height="4.5" rx="1" fill="currentColor" opacity="0.8"/>' +
+      "</svg>";
+    const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
+    els.brandIcon.replaceChildren(doc.documentElement.cloneNode(true));
+    if (els.aboutIcon) {
+      const bigSvg = doc.documentElement.cloneNode(true);
+      bigSvg.setAttribute("width", "28");
+      bigSvg.setAttribute("height", "28");
+      els.aboutIcon.replaceChildren(bigSvg);
+    }
+  }
+
+  function showToast(message, isError = false) {
+    const toast = document.createElement("div");
+    toast.className = isError ? "toast error" : "toast";
+    toast.textContent = message;
+    els.toastRegion.appendChild(toast);
+    setTimeout(() => toast.remove(), 3200);
+  }
+
+  function setDirty(isDirty, slotKey = null) {
+    state.dirty = isDirty;
+    if (!isDirty) {
+      state.dirtySlots.clear();
+    } else if (slotKey) {
+      state.dirtySlots.add(slotKey);
+    } else {
+      state.dirtySlots.add(state.currentPage + ":" + state.selected.row + ":" + state.selected.col);
+    }
+    els.dirtyDot.classList.toggle("hidden", !isDirty);
+    els.saveLabel.textContent = isDirty ? "Save & Sync" : "Synced";
+  }
+
+  function getPageButtons(pageName = state.currentPage) {
+    if (!state.config || !state.config.pages) return [];
+    if (!state.config.pages[pageName]) state.config.pages[pageName] = [];
+    return state.config.pages[pageName];
+  }
+
+  function findButton(row, col, pageName = state.currentPage) {
+    return getPageButtons(pageName).find((b) => b.row === row && b.col === col) || null;
+  }
+
+  function upsertButton(row, col, btn) {
+    const list = getPageButtons();
+    const idx = list.findIndex((b) => b.row === row && b.col === col);
+    if (btn === null) {
+      if (idx !== -1) list.splice(idx, 1);
+    } else {
+      btn.row = row;
+      btn.col = col;
+      if (idx !== -1) list[idx] = btn;
+      else list.push(btn);
+    }
+    setDirty(true, state.currentPage + ":" + row + ":" + col);
+  }
+
+  function ensureButtonForSelected(defaultType = "open_app") {
+    const { row, col } = state.selected;
+    let btn = findButton(row, col);
+    if (btn) return btn;
+
+    if (defaultType === "open_app") {
+      const firstApp = state.apps[0] || "Finder";
+      btn = {
+        row, col,
+        label: firstApp.slice(0, 14),
+        color: "#1A73E8",
+        app: firstApp,
+        action: { type: "open_app", app: firstApp }
+      };
+    } else if (defaultType === "open_url") {
+      btn = {
+        row, col,
+        label: "Website",
+        color: "#0A84FF",
+        symbol: "globe",
+        action: { type: "open_url", url: "https://www.youtube.com" }
+      };
+    } else if (defaultType === "media") {
+      const m = state.mediaActions[0] || { cmd: "play_pause", label: "Play/Pause", symbol: "playpause.fill", color: "#16A34A" };
+      btn = {
+        row, col,
+        label: m.label.slice(0, 14),
+        color: m.color,
+        symbol: m.symbol,
+        action: { type: "media", cmd: m.cmd }
+      };
+    } else {
+      btn = {
+        row, col,
+        label: "Pages",
+        color: "#7C3AED",
+        symbol: "square.grid.2x2.fill",
+        action: { type: "page", page: "__pages__" }
+      };
+    }
+    upsertButton(row, col, btn);
+    return btn;
+  }
+
+  function applyStatus(s) {
+    if (!s) return;
+    els.bridgeEndpoint.textContent = s.bridgeHost + ":" + s.bridgePort;
+    els.lastEvent.textContent = s.lastEvent || "Ready";
+    if (s.connectedClients && s.connectedClients.length > 0) {
+      const c = s.connectedClients[0];
+      els.statusDot.classList.add("online");
+      els.statusText.textContent = "Echo Connected · " + c.ip + " (" + c.page + ")";
+    } else {
+      els.statusDot.classList.remove("online");
+      els.statusText.textContent = "Waiting for Echo Show 5";
+    }
+  }
+
+  function renderPageTabs() {
+    els.pageTabs.replaceChildren();
+    const pages = Object.keys(state.config.pages);
+    for (const name of pages) {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.className = name === state.currentPage ? "page-tab active" : "page-tab";
+      tab.textContent = name;
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-selected", String(name === state.currentPage));
+      tab.addEventListener("click", () => {
+        state.currentPage = name;
+        renderAll();
+      });
+      els.pageTabs.appendChild(tab);
+    }
+    els.btnDeletePage.disabled = pages.length <= 1 || state.currentPage === state.config.default_page;
+  }
+
+  function renderDeckGrid() {
+    els.deckGrid.replaceChildren();
+    const rows = state.config.grid.rows;
+    const cols = state.config.grid.columns;
+    els.deckGrid.style.gridTemplateColumns = "repeat(" + cols + ", 1fr)";
+    els.deckGrid.style.gridTemplateRows = "repeat(" + rows + ", 1fr)";
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const btn = findButton(r, c);
+        const tile = document.createElement("button");
+        tile.type = "button";
+        tile.className = "deck-tile" + (btn ? "" : " empty");
+        if (state.selected.row === r && state.selected.col === c) {
+          tile.classList.add("selected");
+        }
+        tile.draggable = Boolean(btn);
+        tile.setAttribute("aria-label", btn ? btn.label : "Empty slot row " + (r + 1) + " col " + (c + 1));
+
+        if (btn) {
+          const previewKey = state.currentPage + ":" + r + ":" + c;
+          const b64 = state.previews[previewKey];
+          if (b64 && !state.dirtySlots.has(previewKey)) {
+            const img = document.createElement("img");
+            img.className = "tile-img";
+            img.alt = btn.label;
+            img.src = "data:image/jpeg;base64," + b64;
+            tile.appendChild(img);
+          } else {
+            const fallback = document.createElement("div");
+            fallback.className = "tile-fallback";
+            fallback.style.backgroundColor = btn.color || "#2B2D42";
+            const nameSpan = document.createElement("span");
+            nameSpan.textContent = btn.label || "Untitled";
+            fallback.appendChild(nameSpan);
+            tile.appendChild(fallback);
+          }
+        } else {
+          const plus = document.createElement("span");
+          plus.className = "tile-plus";
+          plus.textContent = "+";
+          tile.appendChild(plus);
+        }
+
+        tile.addEventListener("click", () => {
+          state.selected = { row: r, col: c };
+          renderDeckGrid();
+          renderInspector();
+        });
+
+        tile.addEventListener("dragstart", (ev) => {
+          state.dragSource = { row: r, col: c };
+          ev.dataTransfer.effectAllowed = "move";
+        });
+
+        tile.addEventListener("dragover", (ev) => {
+          ev.preventDefault();
+          tile.classList.add("drag-over");
+        });
+
+        tile.addEventListener("dragleave", () => tile.classList.remove("drag-over"));
+
+        tile.addEventListener("drop", (ev) => {
+          ev.preventDefault();
+          tile.classList.remove("drag-over");
+          if (!state.dragSource) return;
+          const src = state.dragSource;
+          state.dragSource = null;
+          if (src.row === r && src.col === c) return;
+          swapSlots(src.row, src.col, r, c);
+        });
+
+        els.deckGrid.appendChild(tile);
+      }
+    }
+  }
+
+  function swapSlots(r1, c1, r2, c2) {
+    const a = findButton(r1, c1);
+    const b = findButton(r2, c2);
+    if (!a && !b) return;
+    if (a) { a.row = r2; a.col = c2; }
+    if (b) { b.row = r1; b.col = c1; }
+    state.selected = { row: r2, col: c2 };
+    setDirty(true, state.currentPage + ":" + r1 + ":" + c1);
+    setDirty(true, state.currentPage + ":" + r2 + ":" + c2);
+    renderDeckGrid();
+    renderInspector();
+  }
+
+  function renderAppPicker(selectedApp) {
+    const q = els.appSearchInput.value.trim().toLowerCase();
+    els.appPickerList.replaceChildren();
+    const filtered = state.apps.filter((name) => !q || name.toLowerCase().includes(q));
+    if (!filtered.length) {
+      const empty = document.createElement("div");
+      empty.className = "picker-item";
+      empty.textContent = "No matching apps found";
+      els.appPickerList.appendChild(empty);
+      return;
+    }
+    for (const appName of filtered) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = appName === selectedApp ? "picker-item active" : "picker-item";
+      item.setAttribute("role", "option");
+      const labelSpan = document.createElement("span");
+      labelSpan.textContent = appName;
+      item.appendChild(labelSpan);
+      item.addEventListener("click", () => {
+        const btn = ensureButtonForSelected("open_app");
+        btn.app = appName;
+        delete btn.symbol;
+        btn.action = { type: "open_app", app: appName };
+        btn.label = appName.replace(/^Adobe\s+/i, "").slice(0, 14);
+        setDirty(true);
+        renderDeckGrid();
+        renderInspector();
+      });
+      els.appPickerList.appendChild(item);
+    }
+  }
+
+  function renderMediaPicker(selectedCmd) {
+    els.mediaPickerList.replaceChildren();
+    for (const m of state.mediaActions) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = m.cmd === selectedCmd ? "picker-item active" : "picker-item";
+      const labelSpan = document.createElement("span");
+      labelSpan.textContent = m.label;
+      const tag = document.createElement("span");
+      tag.className = "picker-item-tag";
+      tag.textContent = m.cmd;
+      item.appendChild(labelSpan);
+      item.appendChild(tag);
+      item.addEventListener("click", () => {
+        const btn = ensureButtonForSelected("media");
+        delete btn.app;
+        btn.action = { type: "media", cmd: m.cmd };
+        btn.label = m.label.slice(0, 14);
+        btn.symbol = m.symbol;
+        btn.color = m.color;
+        setDirty(true);
+        renderDeckGrid();
+        renderInspector();
+      });
+      els.mediaPickerList.appendChild(item);
+    }
+  }
+
+  function renderSymbolGrid(selectedSym) {
+    els.symbolGrid.replaceChildren();
+    for (const sym of state.symbols) {
+      const btnEl = document.createElement("button");
+      btnEl.type = "button";
+      btnEl.className = sym === selectedSym ? "symbol-btn active" : "symbol-btn";
+      btnEl.textContent = sym.replace(/\.fill$/, "");
+      btnEl.title = sym;
+      btnEl.addEventListener("click", () => {
+        const btn = findButton(state.selected.row, state.selected.col);
+        if (!btn) return;
+        btn.symbol = sym;
+        setDirty(true);
+        renderInspector();
+      });
+      els.symbolGrid.appendChild(btnEl);
+    }
+  }
+
+  function renderSwatches(activeColor) {
+    els.colorSwatches.replaceChildren();
+    for (const hex of COLOR_SWATCHES) {
+      const sw = document.createElement("button");
+      sw.type = "button";
+      sw.className = hex.toLowerCase() === String(activeColor || "").toLowerCase() ? "swatch active" : "swatch";
+      sw.style.backgroundColor = hex;
+      sw.title = hex;
+      sw.addEventListener("click", () => {
+        const btn = ensureButtonForSelected("open_app");
+        btn.color = hex;
+        setDirty(true);
+        renderDeckGrid();
+        renderInspector();
+      });
+      els.colorSwatches.appendChild(sw);
+    }
+  }
+
+  function renderUrlPresets() {
+    els.urlPresets.replaceChildren();
+    for (const preset of URL_PRESETS) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "preset-chip";
+      chip.textContent = preset.label;
+      chip.addEventListener("click", () => {
+        const btn = ensureButtonForSelected("open_url");
+        delete btn.app;
+        btn.label = preset.label;
+        btn.color = preset.color;
+        btn.symbol = preset.symbol;
+        btn.action = { type: "open_url", url: preset.url };
+        setDirty(true);
+        renderDeckGrid();
+        renderInspector();
+      });
+      els.urlPresets.appendChild(chip);
+    }
+  }
+
+  function renderTargetPageOptions(selectedTarget) {
+    els.targetPageSelect.replaceChildren();
+    const allOpt = document.createElement("option");
+    allOpt.value = "__pages__";
+    allOpt.textContent = "All Pages Menu (auto-lists every page)";
+    if (selectedTarget === "__pages__") allOpt.selected = true;
+    els.targetPageSelect.appendChild(allOpt);
+    for (const name of Object.keys(state.config.pages)) {
+      const opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = name;
+      if (name === selectedTarget) opt.selected = true;
+      els.targetPageSelect.appendChild(opt);
+    }
+  }
+
+  function renderInspector() {
+    const { row, col } = state.selected;
+    const btn = findButton(row, col);
+    els.slotHeading.textContent = "Row " + (row + 1) + " · Col " + (col + 1);
+    els.slotSub.textContent = btn ? (btn.label + " (" + btn.action.type + ")") : "Empty slot — pick an action below";
+    els.btnClearSlot.disabled = !btn;
+    els.btnTestAction.disabled = !btn || state.dirty;
+
+    const activeType = btn ? btn.action.type : "open_app";
+    for (const tab of els.actionTypeTabs.querySelectorAll(".seg-btn")) {
+      tab.classList.toggle("active", tab.dataset.type === activeType);
+    }
+
+    els.panelApp.classList.toggle("hidden", activeType !== "open_app");
+    els.panelUrl.classList.toggle("hidden", activeType !== "open_url");
+    els.panelMedia.classList.toggle("hidden", activeType !== "media");
+    els.panelPage.classList.toggle("hidden", activeType !== "page");
+    els.panelSymbol.classList.toggle("hidden", activeType === "open_app");
+
+    els.labelInput.value = btn ? (btn.label || "") : "";
+    const color = btn ? (btn.color || "#2B2D42") : "#1A73E8";
+    els.colorPicker.value = color;
+    els.colorHexValue.textContent = color.toUpperCase();
+    renderSwatches(color);
+
+    if (activeType === "open_app") {
+      renderAppPicker(btn && btn.action.type === "open_app" ? btn.action.app : "");
+    } else if (activeType === "open_url") {
+      els.urlInput.value = btn && btn.action.type === "open_url" ? (btn.action.url || "") : "";
+      renderSymbolGrid(btn ? btn.symbol : "globe");
+    } else if (activeType === "media") {
+      renderMediaPicker(btn && btn.action.type === "media" ? btn.action.cmd : "");
+      renderSymbolGrid(btn ? btn.symbol : "playpause.fill");
+    } else if (activeType === "page") {
+      renderTargetPageOptions(btn && btn.action.type === "page" ? btn.action.page : "__pages__");
+      renderSymbolGrid(btn ? btn.symbol : "square.grid.2x2.fill");
+    }
+  }
+
+  function renderAll() {
+    renderPageTabs();
+    renderDeckGrid();
+    renderInspector();
+  }
+
+  async function saveAndSync() {
+    if (state.saving || !state.config) return;
+    state.saving = true;
+    els.btnSaveSync.disabled = true;
+    els.saveLabel.textContent = "Syncing...";
+    try {
+      const resp = await api.saveConfig(state.config, state.currentPage);
+      state.config = resp.config;
+      state.previews = resp.previews || {};
+      setDirty(false);
+      renderAll();
+      const count = resp.syncedClients || 0;
+      showToast(count > 0 ? "Saved & switched Echo Show 5 to '" + state.currentPage + "'!" : "Saved! Ready when Echo Show 5 connects.");
+    } catch (err) {
+      showToast(err.message || "Failed to save config", true);
+      els.saveLabel.textContent = "Save & Sync";
+    } finally {
+      state.saving = false;
+      els.btnSaveSync.disabled = false;
+    }
+  }
+
+  async function openSettingsModal() {
+    const s = await api.getSettings();
+    els.settingsAllowedIps.value = (s.allowedIps || []).join(", ");
+    els.settingsAllowPrivateLan.checked = Boolean(s.allowPrivateLan);
+    els.settingsPort.value = String(s.port || 8191);
+    els.settingsOpenAtLogin.checked = Boolean(s.openAtLogin);
+    els.settingsBackdrop.classList.remove("hidden");
+  }
+
+  function closeSettingsModal() {
+    els.settingsBackdrop.classList.add("hidden");
+  }
+
+  function openAboutModal() {
+    els.aboutBackdrop.classList.remove("hidden");
+  }
+
+  function closeAboutModal() {
+    els.aboutBackdrop.classList.add("hidden");
+  }
+
+  function wireEvents() {
+    for (const tab of els.actionTypeTabs.querySelectorAll(".seg-btn")) {
+      tab.addEventListener("click", () => {
+        const type = tab.dataset.type;
+        const { row, col } = state.selected;
+        const existing = findButton(row, col);
+        if (!existing) {
+          ensureButtonForSelected(type);
+        } else if (existing.action.type !== type) {
+          if (type === "open_app") {
+            const firstApp = state.apps[0] || "Finder";
+            existing.app = firstApp;
+            delete existing.symbol;
+            existing.action = { type: "open_app", app: firstApp };
+          } else if (type === "open_url") {
+            delete existing.app;
+            existing.symbol = existing.symbol || "globe";
+            existing.action = { type: "open_url", url: "https://www.youtube.com" };
+          } else if (type === "media") {
+            delete existing.app;
+            existing.symbol = "playpause.fill";
+            existing.action = { type: "media", cmd: "play_pause" };
+          } else if (type === "page") {
+            delete existing.app;
+            existing.symbol = "square.grid.2x2.fill";
+            existing.action = { type: "page", page: "__pages__" };
+          }
+          setDirty(true);
+        }
+        renderDeckGrid();
+        renderInspector();
+      });
+    }
+
+    els.appSearchInput.addEventListener("input", () => {
+      const btn = findButton(state.selected.row, state.selected.col);
+      renderAppPicker(btn && btn.action.type === "open_app" ? btn.action.app : "");
+    });
+
+    els.urlInput.addEventListener("input", () => {
+      const btn = ensureButtonForSelected("open_url");
+      btn.action = { type: "open_url", url: els.urlInput.value.trim() };
+      setDirty(true);
+    });
+
+    els.targetPageSelect.addEventListener("change", () => {
+      const btn = ensureButtonForSelected("page");
+      btn.action = { type: "page", page: els.targetPageSelect.value };
+      btn.label = els.targetPageSelect.value === "__pages__" ? "Pages" : els.targetPageSelect.value;
+      setDirty(true);
+      renderDeckGrid();
+      renderInspector();
+    });
+
+    els.labelInput.addEventListener("input", () => {
+      const btn = findButton(state.selected.row, state.selected.col);
+      if (!btn) return;
+      btn.label = els.labelInput.value;
+      setDirty(true);
+      renderDeckGrid();
+    });
+
+    els.colorPicker.addEventListener("input", () => {
+      const btn = ensureButtonForSelected("open_app");
+      btn.color = els.colorPicker.value.toUpperCase();
+      els.colorHexValue.textContent = btn.color;
+      setDirty(true);
+      renderDeckGrid();
+      renderSwatches(btn.color);
+    });
+
+    els.btnClearSlot.addEventListener("click", () => {
+      upsertButton(state.selected.row, state.selected.col, null);
+      renderDeckGrid();
+      renderInspector();
+    });
+
+    els.btnTestAction.addEventListener("click", async () => {
+      try {
+        await api.testAction(state.currentPage, state.selected.row, state.selected.col);
+        showToast("Triggered action on your iMac");
+      } catch (err) {
+        showToast(err.message || "Could not run action", true);
+      }
+    });
+
+    els.btnSaveSync.addEventListener("click", saveAndSync);
+
+    els.btnShowOnEcho.addEventListener("click", async () => {
+      if (state.dirty) await saveAndSync();
+      try {
+        const res = await api.switchPage(state.currentPage);
+        showToast(res.syncedClients > 0 ? "Switched Echo Show 5 to '" + state.currentPage + "'" : "No Echo Show 5 connected right now");
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    els.btnNewPage.addEventListener("click", () => {
+      els.newPageForm.classList.remove("hidden");
+      els.btnNewPage.classList.add("hidden");
+      els.newPageInput.value = "";
+      els.newPageInput.focus();
+    });
+
+    els.btnCreatePageCancel.addEventListener("click", () => {
+      els.newPageForm.classList.add("hidden");
+      els.btnNewPage.classList.remove("hidden");
+    });
+
+    function createNewPage() {
+      const name = els.newPageInput.value.trim().replace(/\s+/g, "-").replace(/[^a-zA-Z0-9_-]/g, "");
+      if (!name) {
+        showToast("Enter a page name (letters, numbers, - or _)", true);
+        return;
+      }
+      if (state.config.pages[name]) {
+        showToast("Page '" + name + "' already exists", true);
+        return;
+      }
+      state.config.pages[name] = [
+        {
+          row: 0, col: 4, label: "Home", color: "#0F766E", symbol: "house.fill",
+          action: { type: "page", page: state.config.default_page }
+        },
+        {
+          row: 2, col: 4, label: "Pages", color: "#7C3AED", symbol: "square.grid.2x2.fill",
+          action: { type: "page", page: "__pages__" }
+        }
+      ];
+      state.currentPage = name;
+      state.selected = { row: 0, col: 0 };
+      els.newPageForm.classList.add("hidden");
+      els.btnNewPage.classList.remove("hidden");
+      setDirty(true);
+      renderAll();
+    }
+
+    els.btnCreatePageConfirm.addEventListener("click", createNewPage);
+    els.newPageInput.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") createNewPage();
+      if (ev.key === "Escape") els.btnCreatePageCancel.click();
+    });
+
+    els.btnDeletePage.addEventListener("click", () => {
+      if (state.currentPage === state.config.default_page) return;
+      const toDelete = state.currentPage;
+      delete state.config.pages[toDelete];
+      for (const btns of Object.values(state.config.pages)) {
+        for (let i = btns.length - 1; i >= 0; i--) {
+          if (btns[i].action && btns[i].action.type === "page" && btns[i].action.page === toDelete) {
+            btns.splice(i, 1);
+          }
+        }
+      }
+      state.currentPage = state.config.default_page;
+      setDirty(true);
+      renderAll();
+      showToast("Removed page '" + toDelete + "' — click Save & Sync to apply");
+    });
+
+    els.btnSettings.addEventListener("click", openSettingsModal);
+    els.btnCloseSettings.addEventListener("click", closeSettingsModal);
+    els.btnCancelSettings.addEventListener("click", closeSettingsModal);
+    els.settingsBackdrop.addEventListener("click", (ev) => {
+      if (ev.target === els.settingsBackdrop) closeSettingsModal();
+    });
+
+    els.btnAbout.addEventListener("click", openAboutModal);
+    els.btnFooterAbout.addEventListener("click", openAboutModal);
+    els.btnCloseAbout.addEventListener("click", closeAboutModal);
+    els.btnDismissAbout.addEventListener("click", closeAboutModal);
+    els.aboutBackdrop.addEventListener("click", (ev) => {
+      if (ev.target === els.aboutBackdrop) closeAboutModal();
+    });
+    els.btnVisitAsai.addEventListener("click", () => {
+      api.openWebsite();
+    });
+
+    els.btnSaveSettings.addEventListener("click", async () => {
+      const ips = els.settingsAllowedIps.value.split(",").map((s) => s.trim()).filter(Boolean);
+      const port = Number.parseInt(els.settingsPort.value, 10);
+      try {
+        await api.saveSettings({
+          allowedIps: ips,
+          allowPrivateLan: els.settingsAllowPrivateLan.checked,
+          port,
+          openAtLogin: els.settingsOpenAtLogin.checked
+        });
+        closeSettingsModal();
+        showToast("Settings saved!");
+      } catch (err) {
+        showToast(err.message || "Invalid settings", true);
+      }
+    });
+
+    window.addEventListener("keydown", (ev) => {
+      if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "s") {
+        ev.preventDefault();
+        saveAndSync();
+      }
+      if (ev.key === "Escape") {
+        if (!els.settingsBackdrop.classList.contains("hidden")) closeSettingsModal();
+        if (!els.aboutBackdrop.classList.contains("hidden")) closeAboutModal();
+      }
+    });
+  }
+
+  async function init() {
+    mountBrandSvg();
+    renderUrlPresets();
+    wireEvents();
+    api.onStatus(applyStatus);
+    if (api.onOpenAbout) api.onOpenAbout(openAboutModal);
+    try {
+      const [cfgRes, appsRes, statusRes] = await Promise.all([
+        api.getConfig(),
+        api.getApps(),
+        api.getStatus()
+      ]);
+      state.config = cfgRes.config;
+      state.previews = cfgRes.previews || {};
+      state.mediaActions = cfgRes.mediaActions || [];
+      state.symbols = cfgRes.symbols || [];
+      state.apps = appsRes.apps || [];
+      state.currentPage = state.config.default_page || Object.keys(state.config.pages)[0];
+      setDirty(false);
+      renderAll();
+      applyStatus(statusRes);
+    } catch (err) {
+      showToast("Could not initialize Mac Deck Studio: " + err.message, true);
+    }
+  }
+
+  init();
+})();

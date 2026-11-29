@@ -1,0 +1,112 @@
+# Mac Deck Studio
+
+[![Platform](https://img.shields.io/badge/macOS-Intel%20%26%20Apple%20Silicon-0A84FF?style=flat-square&logo=apple&logoColor=white)](https://github.com/affinity-ops/mac-deck-studio/releases/latest)
+[![Protocol](https://img.shields.io/badge/Macro%20Deck-Protocol%202-1DB954?style=flat-square)](https://macro-deck.app/)
+[![Dependencies](https://img.shields.io/badge/Runtime%20Deps-Zero-30D158?style=flat-square)](#architecture--security)
+[![License: MIT](https://img.shields.io/badge/License-MIT-7C3AED?style=flat-square)](LICENSE)
+
+**Free, open-source native macOS bridge and visual deck studio for the official Macro Deck Client app.**  
+Turn a repurposed **Echo Show 5 (LineageOS)**, Android tablet, iPad, or phone into a fast, customizable macOS Stream Deck—on **both Intel (`x64`) and Apple Silicon (`arm64`) Macs**.
+
+Created by **Patrick Matthews** at **[Affinity Smart AI (ASAI)](https://affinitysmartai.co.uk)**.
+
+---
+
+## Downloads
+
+Grab the ready-to-install macOS `.dmg` from **[GitHub Releases](https://github.com/affinity-ops/mac-deck-studio/releases/latest)**:
+
+| Mac Architecture | Download |
+|---|---|
+| **Intel Mac (`x64`)** | [`Mac-Deck-Studio-1.0.0-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.0.0/Mac-Deck-Studio-1.0.0-x64.dmg) |
+| **Apple Silicon (`arm64` · M1 / M2 / M3 / M4)** | [`Mac-Deck-Studio-1.0.0-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.0.0/Mac-Deck-Studio-1.0.0-arm64.dmg) |
+
+---
+
+## Screenshots
+
+### Visual 3×5 Deck Studio & Installed `/Applications` Picker
+![Mac Deck Studio — Main Visual Deck Editor](screenshots/01-studio-main.png)
+
+### Website Tiles, Colors & Apple SF Symbol Picker
+![Mac Deck Studio — Website & SF Symbol Tile Editor](screenshots/02-website-symbol-editor.png)
+
+### Native macOS About Dialog
+![About Mac Deck Studio — Affinity Smart AI (ASAI)](screenshots/03-about-asai.png)
+
+---
+
+## Why Mac Deck Studio?
+
+Macro Deck's official desktop builds ship for Apple Silicon (`aarch64`), leaving Intel Macs without a prebuilt macOS server. **Mac Deck Studio** implements the official **Macro Deck Client Protocol 2** directly in a lightweight, standalone macOS app with zero third-party runtime dependencies—so any **unmodified Macro Deck Client** on Android, iOS, or a LineageOS Echo Show 5 connects straight to your Mac over Wi-Fi.
+
+### Key Features
+- **Works with the stock Macro Deck Client app** — no custom Android APK required.
+- **Automatic real macOS app icons** — scans `/Applications` and `/System/Applications` (including Adobe subfolders & Cryptex apps like Safari) and renders crisp 240×240 tiles via macOS AppKit (`NSWorkspace` + SF Symbols).
+- **Live Push & Drag-and-Drop Editor** — drag tiles to swap slots, customize labels/colors/icons, and hit **`Cmd+S`** (`Save & Sync`) to push changes straight to your connected screen in under a second.
+- **Automatic "All Pages" Menu** — tap the bottom-right **`Pages`** tile (or **long-press any tile**) on your Echo Show / tablet to see a live auto-generated directory of every page you've created.
+- **Built-in macOS Media & System Controls** — smart Spotify / Apple Music Play/Pause, Next, Previous, Volume ±, Mute toggle, Mission Control, Screenshot tool, and Sleep Display.
+- **Native macOS Menu Bar App** — closing the Studio window keeps the bridge running quietly in your top menu bar so your deck stays connected 24/7, with an optional **Start at Login** toggle.
+
+---
+
+## Quick Start
+
+### 1. Install Mac Deck Studio on Your Mac
+1. Open the `.dmg` for your Mac (**Intel `x64`** or **Apple Silicon `arm64`**) and drag **Mac Deck Studio.app** into **Applications**.
+2. **First launch (unsigned open-source build):**  
+   Right-click **Mac Deck Studio.app** in Applications → **Open** → click **Open** *(or run `xattr -cr "/Applications/Mac Deck Studio.app"` once in Terminal)*.
+3. Note the **IP address and port** shown in the bottom-left corner of Mac Deck Studio (for example `192.168.1.50:8191`).
+
+### 2. Connect Your Echo Show 5 / Android / iOS Device
+1. Install the official **Macro Deck Client** app on your device (from Google Play, App Store, or [Macro-Deck-Client-App Releases](https://github.com/Macro-Deck-App/Macro-Deck-Client-App/releases)).
+2. Make sure your Mac and device are on the **same non-isolated Wi-Fi network** (Guest Wi-Fi networks with Client/AP Isolation block LAN connections).
+3. In the Macro Deck app:
+   - Tap **Add Connection** → **Manual Setup**
+   - **Name:** `My Mac`
+   - **IP Address / Hostname:** your Mac's IP (shown in Mac Deck Studio)
+   - **Port:** `8191`
+   - **Use SSL:** **OFF**
+   - Tap **Confirm**, then tap your Mac to connect!
+
+### 3. Customize Your Deck
+- Click any tile (or empty **`+`** slot) to assign a **Mac App**, **Website URL**, **Media / System Control**, or **Page Switcher**.
+- Drag any tile onto another slot to swap positions.
+- Click **`+ Page`** to create unlimited custom pages (e.g., `creative`, `dev`, `websites`, `streaming`)—they appear automatically in your device's **`Pages`** menu.
+- Press **`Cmd+S`** (or click **Save & Sync**) to render and push live to your device immediately.
+
+---
+
+## Architecture & Security
+
+- **Zero runtime npm dependencies:** The Protocol 2 HTTP `/ping` + RFC 6455 WebSocket server (`src/bridge-server.js`) uses only Node.js built-ins (`http`, `crypto`, `child_process`, `fs`, `os`, `path`).
+- **Hardened Electron sandbox:** `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, strict CSP (`default-src 'self'`), and a minimal typed IPC preload (`src/preload.js`).
+- **No arbitrary command execution:** All macOS actions are strictly validated against allow-listed application directories (`/Applications`, `/System/Applications`), `http`/`https` URL schemes, and hardcoded media/system commands using `execFile` (`shell: false`).
+- **Network controls:** Binds to your Mac's specific LAN IP (never `0.0.0.0`), enforces per-IP rate limiting, and lets you restrict connections to specific device IPs or your private RFC 1918 Wi-Fi subnet inside **Settings**.
+
+---
+
+## Build From Source
+
+Requires **Node.js 20+** on macOS (no Xcode required).
+
+```bash
+git clone https://github.com/affinity-ops/mac-deck-studio.git
+cd mac-deck-studio
+npm install
+
+# Run in development
+npm start
+
+# Build both Intel (x64) and Apple Silicon (arm64) DMG installers into dist/
+npm run build:dmg
+```
+
+---
+
+## License & Credits
+
+Released under the **[MIT License](LICENSE)**.  
+Created by **Patrick Matthews** at **[Affinity Smart AI (ASAI)](https://affinitysmartai.co.uk)**.
+
+Compatible with the open-source **[Macro Deck](https://macro-deck.app/)** client protocol.
