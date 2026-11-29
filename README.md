@@ -18,8 +18,8 @@ Grab the ready-to-install macOS `.dmg` from **[GitHub Releases](https://github.c
 
 | Mac Architecture | Download |
 |---|---|
-| **Intel Mac (`x64`)** | [`Mac-Deck-Studio-1.0.0-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.0.0/Mac-Deck-Studio-1.0.0-x64.dmg) |
-| **Apple Silicon (`arm64` · M1 / M2 / M3 / M4)** | [`Mac-Deck-Studio-1.0.0-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.0.0/Mac-Deck-Studio-1.0.0-arm64.dmg) |
+| **Intel Mac (`x64`)** | [`Mac-Deck-Studio-1.1.0-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.1.0/Mac-Deck-Studio-1.1.0-x64.dmg) |
+| **Apple Silicon (`arm64` · M1 / M2 / M3 / M4)** | [`Mac-Deck-Studio-1.1.0-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.1.0/Mac-Deck-Studio-1.1.0-arm64.dmg) |
 
 ---
 
@@ -43,7 +43,7 @@ Macro Deck's official desktop builds ship for Apple Silicon (`aarch64`), leaving
 ### Key Features
 - **Works with the stock Macro Deck Client app** — no custom Android APK required.
 - **Automatic real macOS app icons** — scans `/Applications` and `/System/Applications` (including Adobe subfolders & Cryptex apps like Safari) and renders crisp 240×240 tiles via macOS AppKit (`NSWorkspace` + SF Symbols).
-- **Live Push & Drag-and-Drop Editor** — drag tiles to swap slots, customize labels/colors/icons, and hit **`Cmd+S`** (`Save & Sync`) to push changes straight to your connected screen in under a second.
+- **Live Push & Cross-Page Drag-and-Drop Editor** — drag tiles to swap slots, drop onto any page tab to move across pages (or hover over a tab to spring-open that page and pick an exact slot), customize labels/colors/icons, and hit **`Cmd+S`** (`Save & Sync`) to push changes straight to your connected screen in under a second.
 - **Automatic "All Pages" Menu** — tap the bottom-right **`Pages`** tile (or **long-press any tile**) on your Echo Show / tablet to see a live auto-generated directory of every page you've created.
 - **Built-in macOS Media & System Controls** — smart Spotify / Apple Music Play/Pause, Next, Previous, Volume ±, Mute toggle, Mission Control, Screenshot tool, and Sleep Display.
 - **Native macOS Menu Bar App** — closing the Studio window keeps the bridge running quietly in your top menu bar so your deck stays connected 24/7, with an optional **Start at Login** toggle.
@@ -71,7 +71,7 @@ Macro Deck's official desktop builds ship for Apple Silicon (`aarch64`), leaving
 
 ### 3. Customize Your Deck
 - Click any tile (or empty **`+`** slot) to assign a **Mac App**, **Website URL**, **Media / System Control**, or **Page Switcher**.
-- Drag any tile onto another slot to swap positions.
+- Drag any tile onto another slot to swap positions, drop it directly onto a page tab to move it to another page, or hold over a page tab to switch pages and drop onto a specific slot.
 - Click **`+ Page`** to create unlimited custom pages (e.g., `creative`, `dev`, `websites`, `streaming`)—they appear automatically in your device's **`Pages`** menu.
 - Press **`Cmd+S`** (or click **Save & Sync**) to render and push live to your device immediately.
 
