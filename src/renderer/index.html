@@ -17,6 +17,9 @@
           <span class="status-dot" id="statusDot"></span>
           <span id="statusText">Starting bridge...</span>
         </div>
+        <button type="button" class="update-pill hidden" id="btnUpdateAvailable" title="Download latest Mac Deck Studio release on GitHub">
+          Update Available
+        </button>
       </div>
 
       <div class="topbar-right">
@@ -45,6 +48,15 @@
             </div>
             <button type="button" class="btn btn-secondary btn-sm" id="btnNewPage">+ Page</button>
             <button type="button" class="btn btn-danger-ghost btn-sm" id="btnDeletePage" title="Delete current page">Delete Page</button>
+          </div>
+        </div>
+
+        <div class="trigger-bar" id="triggerBar">
+          <span class="trigger-label">Auto-switch on app:</span>
+          <div class="trigger-chips" id="triggerChips"></div>
+          <div class="trigger-add">
+            <select id="triggerAppSelect" class="input-compact trigger-select" aria-label="Link app to auto-switch page"></select>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnAddTriggerApp">+ Link</button>
           </div>
         </div>
 
@@ -86,6 +98,8 @@
               <button type="button" class="seg-btn" data-type="snippet">Snippet</button>
               <button type="button" class="seg-btn" data-type="shortcut">Shortcut</button>
               <button type="button" class="seg-btn" data-type="multi">Routine</button>
+              <button type="button" class="seg-btn" data-type="webhook">Webhook</button>
+              <button type="button" class="seg-btn" data-type="live">Live</button>
               <button type="button" class="seg-btn" data-type="page">Page</button>
             </div>
           </div>
@@ -162,6 +176,27 @@
                 <input type="text" id="multiStepText" class="input hidden" placeholder="https://example.com" autocomplete="off">
               </div>
             </div>
+          </div>
+
+          <div class="field-group hidden" id="panelWebhook">
+            <label class="field-label" for="webhookUrlInput">Webhook / Automation URL</label>
+            <div class="webhook-url-row">
+              <select id="webhookMethodSelect" class="input webhook-method">
+                <option value="POST">POST</option>
+                <option value="GET">GET</option>
+              </select>
+              <input type="url" id="webhookUrlInput" class="input" placeholder="https://n8n.local/webhook/..." autocomplete="off">
+            </div>
+            <div class="field-group" id="webhookBodyWrap">
+              <label class="field-label" for="webhookBodyInput">Payload (Optional JSON or Text)</label>
+              <textarea id="webhookBodyInput" class="input textarea" rows="2" maxlength="4096" placeholder='{"trigger":"desk_deck"}'></textarea>
+            </div>
+            <span class="field-hint">Works with n8n, Make, Zapier, Home Assistant, and local APIs.</span>
+          </div>
+
+          <div class="field-group hidden" id="panelLive">
+            <label class="field-label">Live Dynamic Widget</label>
+            <div class="picker-list picker-list-sm" id="liveWidgetPickerList" role="listbox" aria-label="Live Widgets"></div>
           </div>
 
           <div class="field-group hidden" id="panelPage">
@@ -250,6 +285,15 @@
           <input type="checkbox" id="settingsOpenAtLogin">
           <span>Start Mac Deck Studio automatically when I log in</span>
         </label>
+        <div class="divider"></div>
+        <div class="field-group">
+          <label class="field-label">Deck Backup &amp; Shareable Packs</label>
+          <div class="backup-row">
+            <button type="button" class="btn btn-secondary" id="btnExportDeck">Export .macdeck.json</button>
+            <button type="button" class="btn btn-secondary" id="btnImportDeck">Import .macdeck.json</button>
+          </div>
+          <span class="field-hint">Exports all pages, routines, app triggers, and custom icons into one portable file.</span>
+        </div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" id="btnCancelSettings">Cancel</button>
@@ -270,7 +314,7 @@
           <div class="about-icon" id="aboutIcon" aria-hidden="true"></div>
           <div>
             <h3 class="about-name">Mac Deck Studio</h3>
-            <p class="about-version">Version 1.2.0 · Free &amp; Open Source (MIT)</p>
+            <p class="about-version">Version 1.3.0 · Free &amp; Open Source (MIT)</p>
           </div>
         </div>
         <p class="about-copy">

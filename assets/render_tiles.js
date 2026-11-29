@@ -94,7 +94,40 @@ function renderTile(req) {
         }
     }
 
-    if (iconImg && !iconImg.isNil()) {
+    var hasBigText = req.bigText && String(req.bigText).length > 0;
+    var hasSubText = req.subText && String(req.subText).length > 0;
+
+    if (hasBigText) {
+        var bigStr = String(req.bigText);
+        var bigPara = $.NSMutableParagraphStyle.alloc.init;
+        bigPara.setAlignment($.NSTextAlignmentCenter);
+        bigPara.setLineBreakMode($.NSLineBreakByTruncatingTail);
+
+        var bigShadow = $.NSShadow.alloc.init;
+        bigShadow.setShadowColor($.NSColor.colorWithCalibratedWhiteAlpha(0.0, 0.45));
+        bigShadow.setShadowOffset($.NSMakeSize(0, -2));
+        bigShadow.setShadowBlurRadius(5.0);
+
+        var bigSize = bigStr.length <= 5 ? 54.0 : (bigStr.length <= 8 ? 40.0 : 30.0);
+        var bigFont = $.NSFont.monospacedDigitSystemFontOfSizeWeight(bigSize, $.NSFontWeightBold);
+        var bigAttrs = $.NSMutableDictionary.dictionary;
+        bigAttrs.setObjectForKey(bigFont, $.NSFontAttributeName);
+        bigAttrs.setObjectForKey($.NSColor.whiteColor, $.NSForegroundColorAttributeName);
+        bigAttrs.setObjectForKey(bigPara, $.NSParagraphStyleAttributeName);
+        bigAttrs.setObjectForKey(bigShadow, $.NSShadowAttributeName);
+
+        var bigY = hasSubText ? 116.0 : 96.0;
+        $(bigStr).drawInRectWithAttributes($.NSMakeRect(12, bigY, width - 24, 72), bigAttrs);
+
+        if (hasSubText) {
+            var subFont = $.NSFont.systemFontOfSizeWeight(22.0, $.NSFontWeightSemibold);
+            var subAttrs = $.NSMutableDictionary.dictionary;
+            subAttrs.setObjectForKey(subFont, $.NSFontAttributeName);
+            subAttrs.setObjectForKey($.NSColor.colorWithCalibratedWhiteAlpha(1.0, 0.86), $.NSForegroundColorAttributeName);
+            subAttrs.setObjectForKey(bigPara, $.NSParagraphStyleAttributeName);
+            $(String(req.subText)).drawInRectWithAttributes($.NSMakeRect(12, 74, width - 24, 34), subAttrs);
+        }
+    } else if (iconImg && !iconImg.isNil()) {
         if (isSymbol) {
             var sz = iconImg.size;
             var tinted = $.NSImage.alloc.initWithSize(sz);

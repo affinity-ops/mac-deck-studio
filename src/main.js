@@ -1,10 +1,25 @@
 "use strict";
 
+const fs = require("fs");
 const path = require("path");
 const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, session, shell, Tray } = require("electron");
 const { MacroDeckBridgeServer, listInstalledApps, listMacShortcuts, PAGES_MENU_ID } = require("./bridge-server");
 
 const ASAI_WEBSITE_URL = "https://affinitysmartai.co.uk";
+const GITHUB_RELEASES_API = "https://api.github.com/repos/affinity-ops/mac-deck-studio/releases/latest";
+const GITHUB_RELEASES_URL = "https://github.com/affinity-ops/mac-deck-studio/releases/latest";
+const MAX_IMPORT_BYTES = 15 * 1024 * 1024;
+
+function isNewerSemver(latestRaw, currentRaw) {
+  const parse = (v) => String(v || "").replace(/^v/i, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const a = parse(latestRaw);
+  const b = parse(currentRaw);
+  for (let i = 0; i < 3; i++) {
+    if ((a[i] || 0) > (b[i] || 0)) return true;
+    if ((a[i] || 0) < (b[i] || 0)) return false;
+  }
+  return false;
+}
 
 let mainWindow = null;
 let tray = null;
@@ -230,6 +245,71 @@ function registerIpc() {
   ipcMain.handle("studio:openWebsite", async () => {
     await shell.openExternal(ASAI_WEBSITE_URL);
     return { ok: true };
+  });
+
+  ipcMain.handle("studio:openReleasePage", async () => {
+    await shell.openExternal(GITHUB_RELEASES_URL);
+    return { ok: true };
+  });
+
+  ipcMain.handle("studio:checkUpdate", async () => {
+    const currentVersion = app.getVersion();
+    try {
+      const resp = await fetch(GITHUB_RELEASES_API, {
+        headers: {
+          Accept: "application/vnd.github+json",
+          "User-Agent": "Mac-Deck-Studio/" + currentVersion
+        },
+        signal: AbortSignal.timeout(6000)
+      });
+      if (!resp.ok) return { hasUpdate: false, currentVersion };
+      const data = await resp.json();
+      const tag = String(data.tag_name || "").trim();
+      const latestVersion = tag.replace(/^v/i, "");
+      const htmlUrl = typeof data.html_url === "string" && data.html_url.startsWith("https://github.com/affinity-ops/mac-deck-studio/releases/")
+        ? data.html_url
+        : GITHUB_RELEASES_URL;
+      return {
+        hasUpdate: isNewerSemver(latestVersion, currentVersion),
+        currentVersion,
+        latestVersion,
+        url: htmlUrl
+      };
+    } catch (_e) {
+      return { hasUpdate: false, currentVersion };
+    }
+  });
+
+  ipcMain.handle("studio:exportDeck", async () => {
+    const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+    const res = await dialog.showSaveDialog(win, {
+      title: "Export Mac Deck Studio Backup",
+      defaultPath: "Mac-Deck-Backup.macdeck.json",
+      filters: [{ name: "Mac Deck Pack", extensions: ["macdeck.json", "json"] }]
+    });
+    if (res.canceled || !res.filePath) return { canceled: true };
+    const bundle = bridge.exportDeckBundle();
+    fs.writeFileSync(res.filePath, JSON.stringify(bundle, null, 2) + "\n", "utf8");
+    return { canceled: false, filePath: res.filePath };
+  });
+
+  ipcMain.handle("studio:importDeck", async () => {
+    const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+    const res = await dialog.showOpenDialog(win, {
+      title: "Import Mac Deck Studio Pack",
+      properties: ["openFile"],
+      filters: [{ name: "Mac Deck Pack", extensions: ["json"] }]
+    });
+    if (res.canceled || !res.filePaths || !res.filePaths.length) return { canceled: true };
+    const srcPath = res.filePaths[0];
+    const st = fs.statSync(srcPath);
+    if (!st.isFile() || st.size <= 0 || st.size > MAX_IMPORT_BYTES) {
+      throw new Error("Backup file must be under 15 MB");
+    }
+    const parsed = JSON.parse(fs.readFileSync(srcPath, "utf8"));
+    const imported = await bridge.importDeckBundle(parsed);
+    pushStatusToRenderer();
+    return { canceled: false, ...imported };
   });
 }
 

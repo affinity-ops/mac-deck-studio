@@ -15,6 +15,10 @@ contextBridge.exposeInMainWorld("macDeck", {
   getSettings: () => ipcRenderer.invoke("studio:getSettings"),
   saveSettings: (settings) => ipcRenderer.invoke("studio:saveSettings", settings),
   openWebsite: () => ipcRenderer.invoke("studio:openWebsite"),
+  openReleasePage: () => ipcRenderer.invoke("studio:openReleasePage"),
+  checkUpdate: () => ipcRenderer.invoke("studio:checkUpdate"),
+  exportDeck: () => ipcRenderer.invoke("studio:exportDeck"),
+  importDeck: () => ipcRenderer.invoke("studio:importDeck"),
   onOpenAbout: (handler) => {
     const listener = () => handler();
     ipcRenderer.on("studio:openAbout", listener);

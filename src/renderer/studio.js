@@ -25,6 +25,7 @@
     shortcuts: [],
     mediaActions: [],
     hotkeyPresets: [],
+    liveWidgets: [],
     symbols: [],
     currentPage: "home",
     selected: { row: 0, col: 0 },
@@ -41,6 +42,7 @@
     brandIcon: document.getElementById("brandIcon"),
     statusDot: document.getElementById("statusDot"),
     statusText: document.getElementById("statusText"),
+    btnUpdateAvailable: document.getElementById("btnUpdateAvailable"),
     lastEvent: document.getElementById("lastEvent"),
     bridgeEndpoint: document.getElementById("bridgeEndpoint"),
     btnAbout: document.getElementById("btnAbout"),
@@ -57,6 +59,9 @@
     newPageInput: document.getElementById("newPageInput"),
     btnCreatePageConfirm: document.getElementById("btnCreatePageConfirm"),
     btnCreatePageCancel: document.getElementById("btnCreatePageCancel"),
+    triggerChips: document.getElementById("triggerChips"),
+    triggerAppSelect: document.getElementById("triggerAppSelect"),
+    btnAddTriggerApp: document.getElementById("btnAddTriggerApp"),
     echoBezel: document.querySelector(".echo-bezel"),
     deckGrid: document.getElementById("deckGrid"),
     slotHeading: document.getElementById("slotHeading"),
@@ -71,6 +76,8 @@
     panelSnippet: document.getElementById("panelSnippet"),
     panelShortcut: document.getElementById("panelShortcut"),
     panelMulti: document.getElementById("panelMulti"),
+    panelWebhook: document.getElementById("panelWebhook"),
+    panelLive: document.getElementById("panelLive"),
     panelPage: document.getElementById("panelPage"),
     panelCustomIcon: document.getElementById("panelCustomIcon"),
     panelSymbol: document.getElementById("panelSymbol"),
@@ -95,6 +102,11 @@
     multiStepSelect: document.getElementById("multiStepSelect"),
     multiStepText: document.getElementById("multiStepText"),
     btnAddMultiStep: document.getElementById("btnAddMultiStep"),
+    webhookMethodSelect: document.getElementById("webhookMethodSelect"),
+    webhookUrlInput: document.getElementById("webhookUrlInput"),
+    webhookBodyWrap: document.getElementById("webhookBodyWrap"),
+    webhookBodyInput: document.getElementById("webhookBodyInput"),
+    liveWidgetPickerList: document.getElementById("liveWidgetPickerList"),
     targetPageSelect: document.getElementById("targetPageSelect"),
     labelInput: document.getElementById("labelInput"),
     colorSwatches: document.getElementById("colorSwatches"),
@@ -113,6 +125,8 @@
     settingsGridPreset: document.getElementById("settingsGridPreset"),
     settingsPort: document.getElementById("settingsPort"),
     settingsOpenAtLogin: document.getElementById("settingsOpenAtLogin"),
+    btnExportDeck: document.getElementById("btnExportDeck"),
+    btnImportDeck: document.getElementById("btnImportDeck"),
     btnCloseSettings: document.getElementById("btnCloseSettings"),
     btnCancelSettings: document.getElementById("btnCancelSettings"),
     btnSaveSettings: document.getElementById("btnSaveSettings"),
@@ -256,6 +270,23 @@
         symbol: "square.stack.3d.up.fill",
         action: { type: "multi", steps: [{ type: "open_app", app: firstApp }] }
       };
+    } else if (defaultType === "webhook") {
+      btn = {
+        row, col,
+        label: "Webhook",
+        color: "#0F766E",
+        symbol: "paperplane.fill",
+        action: { type: "webhook", url: "https://", method: "POST", body: "" }
+      };
+    } else if (defaultType === "live") {
+      const w = state.liveWidgets[0] || { widget: "clock", label: "Clock", color: "#1E293B", symbol: "clock.fill" };
+      btn = {
+        row, col,
+        label: w.label,
+        color: w.color,
+        symbol: w.symbol,
+        action: { type: "live", widget: w.widget }
+      };
     } else {
       btn = {
         row, col,
@@ -385,17 +416,77 @@
     return moveOrSwapBetweenPages(srcPage, r1, c1, dstPage, slot.row, slot.col);
   }
 
+  function renderTriggerBar() {
+    els.triggerChips.replaceChildren();
+    if (!state.config.pageTriggers) state.config.pageTriggers = {};
+    const linked = Array.isArray(state.config.pageTriggers[state.currentPage])
+      ? state.config.pageTriggers[state.currentPage]
+      : [];
+
+    if (!linked.length) {
+      const none = document.createElement("span");
+      none.className = "field-hint";
+      none.textContent = "None (manual switch)";
+      els.triggerChips.appendChild(none);
+    } else {
+      for (const appName of linked) {
+        const chip = document.createElement("span");
+        chip.className = "trigger-chip";
+        const label = document.createElement("span");
+        label.textContent = appName;
+        const rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "trigger-chip-remove";
+        rm.textContent = "×";
+        rm.title = "Unlink " + appName;
+        rm.addEventListener("click", () => {
+          const arr = state.config.pageTriggers[state.currentPage] || [];
+          const idx = arr.indexOf(appName);
+          if (idx !== -1) arr.splice(idx, 1);
+          if (!arr.length) delete state.config.pageTriggers[state.currentPage];
+          setDirty(true, null, false);
+          renderPageTabs();
+        });
+        chip.appendChild(label);
+        chip.appendChild(rm);
+        els.triggerChips.appendChild(chip);
+      }
+    }
+
+    els.triggerAppSelect.replaceChildren();
+    const available = state.apps.filter((a) => !linked.includes(a));
+    if (!available.length) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "No apps available";
+      els.triggerAppSelect.appendChild(opt);
+      els.btnAddTriggerApp.disabled = true;
+    } else {
+      els.btnAddTriggerApp.disabled = linked.length >= 12;
+      for (const appName of available) {
+        const opt = document.createElement("option");
+        opt.value = appName;
+        opt.textContent = appName;
+        els.triggerAppSelect.appendChild(opt);
+      }
+    }
+  }
+
   function renderPageTabs() {
     els.pageTabs.replaceChildren();
     const pages = Object.keys(state.config.pages);
+    const triggers = state.config.pageTriggers || {};
     for (const name of pages) {
       const tab = document.createElement("button");
       tab.type = "button";
-      tab.className = name === state.currentPage ? "page-tab active" : "page-tab";
+      const hasTrigger = Array.isArray(triggers[name]) && triggers[name].length > 0;
+      tab.className = "page-tab" + (name === state.currentPage ? " active" : "") + (hasTrigger ? " has-trigger" : "");
       tab.textContent = name;
       tab.setAttribute("role", "tab");
       tab.setAttribute("aria-selected", String(name === state.currentPage));
-      tab.title = "Click to view '" + name + "', or drag a tile onto this tab to move it there";
+      tab.title = hasTrigger
+        ? "Auto-switches when " + triggers[name].join(", ") + " is active. Drag a tile here to move it."
+        : "Click to view '" + name + "', or drag a tile onto this tab to move it there";
 
       tab.addEventListener("click", () => {
         state.currentPage = name;
@@ -442,6 +533,7 @@
       els.pageTabs.appendChild(tab);
     }
     els.btnDeletePage.disabled = pages.length <= 1 || state.currentPage === state.config.default_page;
+    renderTriggerBar();
   }
 
   function renderDeckGrid() {
@@ -920,6 +1012,35 @@
     return true;
   }
 
+  function renderLiveWidgetPicker(selectedWidget) {
+    els.liveWidgetPickerList.replaceChildren();
+    for (const w of state.liveWidgets) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "picker-item live-widget-item" + (w.widget === selectedWidget ? " active" : "");
+      const title = document.createElement("span");
+      title.textContent = w.label;
+      const desc = document.createElement("span");
+      desc.className = "live-widget-desc";
+      desc.textContent = w.description;
+      item.appendChild(title);
+      item.appendChild(desc);
+      item.addEventListener("click", () => {
+        const btn = ensureButtonForSelected("live");
+        delete btn.app;
+        delete btn.customIcon;
+        btn.label = w.label;
+        btn.color = w.color;
+        btn.symbol = w.symbol;
+        btn.action = { type: "live", widget: w.widget };
+        setDirty(true);
+        renderDeckGrid();
+        renderInspector();
+      });
+      els.liveWidgetPickerList.appendChild(item);
+    }
+  }
+
   function renderInspector() {
     stopHotkeyRecording();
     const { row, col } = state.selected;
@@ -941,9 +1062,11 @@
     els.panelSnippet.classList.toggle("hidden", activeType !== "snippet");
     els.panelShortcut.classList.toggle("hidden", activeType !== "shortcut");
     els.panelMulti.classList.toggle("hidden", activeType !== "multi");
+    els.panelWebhook.classList.toggle("hidden", activeType !== "webhook");
+    els.panelLive.classList.toggle("hidden", activeType !== "live");
     els.panelPage.classList.toggle("hidden", activeType !== "page");
-    els.panelCustomIcon.classList.toggle("hidden", !btn);
-    els.panelSymbol.classList.toggle("hidden", activeType === "open_app" || Boolean(btn && btn.customIcon));
+    els.panelCustomIcon.classList.toggle("hidden", !btn || activeType === "live");
+    els.panelSymbol.classList.toggle("hidden", activeType === "open_app" || activeType === "live" || Boolean(btn && btn.customIcon));
 
     els.labelInput.value = btn ? (btn.label || "") : "";
     const color = btn ? (btn.color || "#2B2D42") : "#1A73E8";
@@ -980,6 +1103,15 @@
     } else if (activeType === "multi") {
       renderMultiSteps(btn && btn.action.type === "multi" ? btn.action.steps : []);
       renderSymbolGrid(btn ? btn.symbol : "square.stack.3d.up.fill");
+    } else if (activeType === "webhook") {
+      const m = btn && btn.action.type === "webhook" && btn.action.method === "GET" ? "GET" : "POST";
+      els.webhookMethodSelect.value = m;
+      els.webhookUrlInput.value = btn && btn.action.type === "webhook" ? (btn.action.url || "") : "";
+      els.webhookBodyInput.value = btn && btn.action.type === "webhook" ? (btn.action.body || "") : "";
+      els.webhookBodyWrap.classList.toggle("hidden", m === "GET");
+      renderSymbolGrid(btn ? btn.symbol : "paperplane.fill");
+    } else if (activeType === "live") {
+      renderLiveWidgetPicker(btn && btn.action.type === "live" ? btn.action.widget : "clock");
     } else if (activeType === "page") {
       renderTargetPageOptions(btn && btn.action.type === "page" ? btn.action.page : "__pages__");
       renderSymbolGrid(btn ? btn.symbol : "square.grid.2x2.fill");
@@ -1094,6 +1226,15 @@
             existing.symbol = "square.stack.3d.up.fill";
             const firstApp = state.apps[0] || "Finder";
             existing.action = { type: "multi", steps: [{ type: "open_app", app: firstApp }] };
+          } else if (type === "webhook") {
+            delete existing.app;
+            existing.symbol = "paperplane.fill";
+            existing.action = { type: "webhook", url: "https://", method: "POST", body: "" };
+          } else if (type === "live") {
+            delete existing.app;
+            delete existing.customIcon;
+            existing.symbol = "clock.fill";
+            existing.action = { type: "live", widget: "clock" };
           } else if (type === "page") {
             delete existing.app;
             existing.symbol = "square.grid.2x2.fill";
@@ -1244,6 +1385,71 @@
       renderInspector();
     });
 
+    function syncWebhookFromInputs() {
+      const btn = ensureButtonForSelected("webhook");
+      const method = els.webhookMethodSelect.value === "GET" ? "GET" : "POST";
+      els.webhookBodyWrap.classList.toggle("hidden", method === "GET");
+      btn.action = {
+        type: "webhook",
+        url: els.webhookUrlInput.value.trim(),
+        method,
+        body: method === "POST" ? els.webhookBodyInput.value : ""
+      };
+      setDirty(true);
+    }
+
+    els.webhookMethodSelect.addEventListener("change", syncWebhookFromInputs);
+    els.webhookUrlInput.addEventListener("input", syncWebhookFromInputs);
+    els.webhookBodyInput.addEventListener("input", syncWebhookFromInputs);
+
+    els.btnAddTriggerApp.addEventListener("click", () => {
+      const appName = els.triggerAppSelect.value;
+      if (!appName) return;
+      if (!state.config.pageTriggers) state.config.pageTriggers = {};
+      if (!Array.isArray(state.config.pageTriggers[state.currentPage])) {
+        state.config.pageTriggers[state.currentPage] = [];
+      }
+      const arr = state.config.pageTriggers[state.currentPage];
+      if (!arr.includes(appName) && arr.length < 12) {
+        arr.push(appName);
+        setDirty(true, null, false);
+        renderPageTabs();
+        showToast("Page '" + state.currentPage + "' will auto-open when " + appName + " is active — press Cmd+S");
+      }
+    });
+
+    els.btnUpdateAvailable.addEventListener("click", () => {
+      if (api.openReleasePage) api.openReleasePage();
+    });
+
+    els.btnExportDeck.addEventListener("click", async () => {
+      try {
+        const res = await api.exportDeck();
+        if (!res || res.canceled) return;
+        showToast("Exported deck backup!");
+      } catch (err) {
+        showToast(err.message || "Export failed", true);
+      }
+    });
+
+    els.btnImportDeck.addEventListener("click", async () => {
+      try {
+        const res = await api.importDeck();
+        if (!res || res.canceled) return;
+        state.config = res.config;
+        state.previews = res.previews || {};
+        state.currentPage = state.config.default_page || Object.keys(state.config.pages)[0];
+        state.selected = { row: 0, col: 0 };
+        setDirty(false);
+        renderAll();
+        closeSettingsModal();
+        const skippedNote = res.skippedApps > 0 ? " (skipped " + res.skippedApps + " app(s) not installed on this Mac)" : "";
+        showToast("Imported " + res.importedPages + " page(s)" + skippedNote + "!");
+      } catch (err) {
+        showToast(err.message || "Import failed", true);
+      }
+    });
+
     els.targetPageSelect.addEventListener("change", () => {
       const btn = ensureButtonForSelected("page");
       btn.action = { type: "page", page: els.targetPageSelect.value };
@@ -1374,6 +1580,7 @@
       if (state.currentPage === state.config.default_page) return;
       const toDelete = state.currentPage;
       delete state.config.pages[toDelete];
+      if (state.config.pageTriggers) delete state.config.pageTriggers[toDelete];
       for (const btns of Object.values(state.config.pages)) {
         for (let i = btns.length - 1; i >= 0; i--) {
           if (btns[i].action && btns[i].action.type === "page" && btns[i].action.page === toDelete) {
@@ -1489,6 +1696,7 @@
       state.previews = cfgRes.previews || {};
       state.mediaActions = cfgRes.mediaActions || [];
       state.hotkeyPresets = cfgRes.hotkeyPresets || [];
+      state.liveWidgets = cfgRes.liveWidgets || [];
       state.symbols = cfgRes.symbols || [];
       state.apps = appsRes.apps || [];
       state.shortcuts = shortcutsRes.shortcuts || [];
@@ -1497,6 +1705,14 @@
       setDirty(false);
       renderAll();
       applyStatus(statusRes);
+      if (api.checkUpdate) {
+        api.checkUpdate().then((upd) => {
+          if (upd && upd.hasUpdate && upd.latestVersion) {
+            els.btnUpdateAvailable.textContent = "Update v" + upd.latestVersion;
+            els.btnUpdateAvailable.classList.remove("hidden");
+          }
+        }).catch(() => {});
+      }
     } catch (err) {
       showToast("Could not initialize Mac Deck Studio: " + err.message, true);
     }

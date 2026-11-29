@@ -53,6 +53,15 @@ const HOTKEY_PRESETS = [
   { label: "Lock Mac", key: "q", modifiers: ["command", "control"], color: "#1E293B", symbol: "lock.fill" }
 ];
 
+const LIVE_WIDGETS_META = [
+  { widget: "clock", label: "Clock", color: "#1E293B", symbol: "clock.fill", description: "Live time & date (tap to refresh)" },
+  { widget: "volume", label: "Volume", color: "#16A34A", symbol: "speaker.wave.3.fill", description: "Live volume % & mute state (tap to mute/unmute)" },
+  { widget: "now_playing", label: "Now Playing", color: "#1DB954", symbol: "music.note", description: "Live Spotify / Apple Music track (tap to play/pause)" },
+  { widget: "system_stats", label: "Mac Stats", color: "#2563EB", symbol: "cpu", description: "Live CPU & RAM usage (tap for Activity Monitor)" }
+];
+
+const ALLOWED_LIVE_WIDGETS = new Set(LIVE_WIDGETS_META.map((w) => w.widget));
+
 const PAGE_MENU_COLORS = [
   "#0F766E", "#7C3AED", "#4F46E5", "#0A84FF",
   "#E86F00", "#16A34A", "#C96A4B", "#2563EB"
@@ -95,7 +104,8 @@ const CURATED_SYMBOLS = [
   "speaker.slash.fill", "mic.slash.fill", "rectangle.3.group.fill", "moon.fill",
   "lock.fill", "gearshape.fill", "keyboard", "command",
   "text.quote", "wand.and.stars", "square.stack.3d.up.fill", "magnifyingglass",
-  "doc.on.doc.fill", "doc.on.clipboard.fill", "arrow.uturn.backward"
+  "doc.on.doc.fill", "doc.on.clipboard.fill", "arrow.uturn.backward",
+  "clock.fill", "cpu", "antenna.radiowaves.left.and.right", "paperplane.fill"
 ];
 
 // Strictly hardcoded macOS commands; no user input ever reaches a shell.
@@ -322,6 +332,33 @@ function validateHttpUrl(rawUrl) {
   return null;
 }
 
+function validateWebhookUrl(rawUrl) {
+  const safe = validateHttpUrl(rawUrl);
+  if (!safe) return null;
+  const parsed = new URL(safe);
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  // Block cloud metadata / link-local SSRF targets and wildcard addresses
+  if (
+    host === "0.0.0.0" ||
+    host.startsWith("169.254.") ||
+    host.startsWith("fe80:") ||
+    host === "metadata.google.internal" ||
+    host === "metadata"
+  ) {
+    return null;
+  }
+  return safe;
+}
+
+function detectImageExtFromBuffer(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return ".png";
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return ".jpg";
+  if (buf.subarray(0, 4).toString("ascii") === "GIF8") return ".gif";
+  if (buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP") return ".webp";
+  return null;
+}
+
 function listMacShortcuts() {
   return new Promise((resolve) => {
     execFile("/usr/bin/shortcuts", ["list"], { timeout: 5000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
@@ -405,6 +442,20 @@ function validateAction(act, validPageNames, allowMulti = true) {
     }
     return { type: "shortcut", name };
   }
+  if (type === "webhook") {
+    const safeUrl = validateWebhookUrl(String(act.url || ""));
+    if (!safeUrl) throw new Error("Webhook URL must be a valid http(s) URL (metadata IPs blocked)");
+    const method = String(act.method || "POST").toUpperCase() === "GET" ? "GET" : "POST";
+    const rawBody = typeof act.body === "string" ? act.body.replace(/\0/g, "").slice(0, 4096) : "";
+    return { type: "webhook", url: safeUrl, method, body: method === "POST" ? rawBody : "" };
+  }
+  if (type === "live" && allowMulti) {
+    const widget = String(act.widget || "").trim();
+    if (!ALLOWED_LIVE_WIDGETS.has(widget)) {
+      throw new Error("Unsupported live widget: " + widget);
+    }
+    return { type: "live", widget };
+  }
   if (type === "page") {
     const target = String(act.page || "").trim();
     if (target !== PAGES_MENU_ID && !validPageNames.has(target)) {
@@ -436,6 +487,11 @@ function defaultSymbolForAction(action) {
     case "hotkey": return "keyboard";
     case "snippet": return "text.quote";
     case "shortcut": return "wand.and.stars";
+    case "webhook": return "paperplane.fill";
+    case "live": {
+      const meta = LIVE_WIDGETS_META.find((w) => w.widget === action.widget);
+      return meta ? meta.symbol : "clock.fill";
+    }
     case "multi": return "square.stack.3d.up.fill";
     case "page": return action.page === PAGES_MENU_ID ? "square.grid.2x2.fill" : "folder.fill";
     default: return "sparkles";
@@ -518,10 +574,29 @@ function validateAndNormalizeConfig(raw, customIconsDir = null) {
     pages[pageName] = cleanButtons;
   }
 
+  const pageTriggers = {};
+  if (raw.pageTriggers && typeof raw.pageTriggers === "object") {
+    for (const [pageName, rawApps] of Object.entries(raw.pageTriggers)) {
+      if (!validPageNames.has(pageName) || !Array.isArray(rawApps)) continue;
+      const cleanApps = [];
+      for (const a of rawApps) {
+        const s = String(a || "").trim();
+        if (s && s.length <= 64 && !/[\x00-\x1f\x7f]/.test(s) && !cleanApps.includes(s)) {
+          cleanApps.push(s);
+          if (cleanApps.length >= 12) break;
+        }
+      }
+      if (cleanApps.length > 0) {
+        pageTriggers[pageName] = cleanApps;
+      }
+    }
+  }
+
   return {
     grid: { rows, columns, button_spacing, button_radius, button_background },
     default_page,
-    pages
+    pages,
+    pageTriggers
   };
 }
 
@@ -532,6 +607,7 @@ class TileCache {
     this.customIconsDir = customIconsDir;
     fs.mkdirSync(this.cacheDir, { recursive: true });
     this.b64Cache = new Map();
+    this.liveB64Cache = new Map();
   }
 
   static tileKey(btn) {
@@ -542,10 +618,63 @@ class TileCache {
       app: btn.app || null,
       symbol: btn.symbol || null
     };
-    if (btn.customIcon) {
-      payloadObj.customIcon = btn.customIcon;
-    }
+    if (btn.customIcon) payloadObj.customIcon = btn.customIcon;
+    if (btn.bigText) payloadObj.bigText = String(btn.bigText);
+    if (btn.subText) payloadObj.subText = String(btn.subText);
     return crypto.createHash("sha256").update(JSON.stringify(payloadObj)).digest("hex").slice(0, 24);
+  }
+
+  async ensureDynamicSpecs(specs) {
+    const manifest = [];
+    const seen = new Set();
+    for (const spec of specs) {
+      const key = TileCache.tileKey(spec);
+      if (!seen.has(key) && !this.liveB64Cache.has(key)) {
+        seen.add(key);
+        const outPath = path.join(this.cacheDir, "_live_" + key + ".jpg");
+        manifest.push({
+          key,
+          label: String(spec.label || ""),
+          color: String(spec.color || "#2B2D42"),
+          app: null,
+          symbol: spec.symbol || null,
+          customIconPath: null,
+          bigText: spec.bigText || null,
+          subText: spec.subText || null,
+          outPath
+        });
+      }
+    }
+    if (manifest.length === 0) return;
+    const manifestPath = path.join(this.cacheDir, "_live_manifest.json");
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest), "utf8");
+    await new Promise((resolve) => {
+      execFile(
+        "/usr/bin/osascript",
+        ["-l", "JavaScript", this.renderScriptPath, manifestPath],
+        { timeout: 15000 },
+        () => resolve()
+      );
+    });
+    try { fs.unlinkSync(manifestPath); } catch (_e) { /* ignore */ }
+    for (const item of manifest) {
+      try {
+        if (fs.existsSync(item.outPath)) {
+          this.liveB64Cache.set(item.key, fs.readFileSync(item.outPath).toString("base64"));
+          fs.unlinkSync(item.outPath);
+        }
+      } catch (_e) {
+        // Ignore cleanup failure
+      }
+    }
+    while (this.liveB64Cache.size > 96) {
+      const oldestKey = this.liveB64Cache.keys().next().value;
+      this.liveB64Cache.delete(oldestKey);
+    }
+  }
+
+  getDynamicBase64(spec) {
+    return this.liveB64Cache.get(TileCache.tileKey(spec)) || null;
   }
 
   async ensureTiles(allPages) {
@@ -667,6 +796,234 @@ class MacroDeckBridgeServer {
     this.lastEvent = "Ready";
     this.server = null;
     this.boundHost = "127.0.0.1";
+    this._prevCpuSample = this._sampleCpuTimes();
+    this.liveState = {
+      timeStr: "",
+      dateStr: "",
+      volume: 50,
+      muted: false,
+      playing: false,
+      track: "",
+      cpuPct: 0,
+      ramPct: 0
+    };
+    this._liveTimer = null;
+    this._appWatchTimer = null;
+    this._lastFrontApp = "";
+    this._lastLiveSignature = "";
+    this._pollingApp = false;
+    this._pollingLive = false;
+  }
+
+  _sampleCpuTimes() {
+    const cpus = os.cpus() || [];
+    let idle = 0;
+    let total = 0;
+    for (const cpu of cpus) {
+      const t = cpu.times;
+      idle += t.idle;
+      total += t.user + t.nice + t.sys + t.irq + t.idle;
+    }
+    return { idle, total };
+  }
+
+  _computeSystemStats() {
+    const cur = this._sampleCpuTimes();
+    const dIdle = Math.max(0, cur.idle - this._prevCpuSample.idle);
+    const dTotal = Math.max(1, cur.total - this._prevCpuSample.total);
+    this._prevCpuSample = cur;
+    const cpuPct = Math.max(0, Math.min(100, Math.round((1 - dIdle / dTotal) * 100)));
+    const totalMem = os.totalmem() || 1;
+    const freeMem = os.freemem() || 0;
+    const ramPct = Math.max(0, Math.min(100, Math.round(((totalMem - freeMem) / totalMem) * 100)));
+    return { cpuPct, ramPct };
+  }
+
+  _probeMacVolume() {
+    return new Promise((resolve) => {
+      execFile(
+        "/usr/bin/osascript",
+        ["-e", 'set v to get volume settings\nreturn (output volume of v as string) & "|" & (output muted of v as string)'],
+        { timeout: 2500 },
+        (err, stdout) => {
+          if (err || !stdout) {
+            resolve(null);
+            return;
+          }
+          const parts = stdout.trim().split("|");
+          if (parts.length !== 2) {
+            resolve(null);
+            return;
+          }
+          resolve({
+            volume: Math.max(0, Math.min(100, Number.parseInt(parts[0], 10) || 0)),
+            muted: parts[1].trim().toLowerCase() === "true"
+          });
+        }
+      );
+    });
+  }
+
+  _probeNowPlaying() {
+    return new Promise((resolve) => {
+      const script =
+        'if application "Spotify" is running then\n' +
+        '  tell application "Spotify"\n' +
+        '    set st to (player state as string)\n' +
+        '    set nm to ""\n' +
+        '    try\n' +
+        '      set nm to (name of current track as string)\n' +
+        '    end try\n' +
+        '    return st & "|" & nm\n' +
+        '  end tell\n' +
+        'else if application "Music" is running then\n' +
+        '  tell application "Music"\n' +
+        '    set st to (player state as string)\n' +
+        '    set nm to ""\n' +
+        '    try\n' +
+        '      set nm to (name of current track as string)\n' +
+        '    end try\n' +
+        '    return st & "|" & nm\n' +
+        '  end tell\n' +
+        'else\n' +
+        '  return "stopped|"\n' +
+        'end if';
+      execFile("/usr/bin/osascript", ["-e", script], { timeout: 2500 }, (err, stdout) => {
+        if (err || !stdout) {
+          resolve({ playing: false, track: "" });
+          return;
+        }
+        const idx = stdout.indexOf("|");
+        const st = (idx >= 0 ? stdout.slice(0, idx) : stdout).trim().toLowerCase();
+        const track = (idx >= 0 ? stdout.slice(idx + 1) : "").trim();
+        resolve({ playing: st === "playing", track });
+      });
+    });
+  }
+
+  _probeFrontmostApp() {
+    return new Promise((resolve) => {
+      execFile(
+        "/usr/bin/osascript",
+        [
+          "-l",
+          "JavaScript",
+          "-e",
+          'ObjC.import("AppKit"); var a = $.NSWorkspace.sharedWorkspace.frontmostApplication; a && !a.isNil() ? ObjC.unwrap(a.localizedName) : "";'
+        ],
+        { timeout: 2000 },
+        (err, stdout) => {
+          resolve(err || !stdout ? "" : stdout.trim());
+        }
+      );
+    });
+  }
+
+  _collectLiveWidgets(pagesSubset) {
+    const found = new Set();
+    for (const btns of pagesSubset) {
+      for (const btn of btns || []) {
+        if (btn.action && btn.action.type === "live" && btn.action.widget) {
+          found.add(btn.action.widget);
+        }
+      }
+    }
+    return found;
+  }
+
+  async _refreshLiveState(neededWidgets) {
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, "0");
+    const mm = String(now.getMinutes()).padStart(2, "0");
+    const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    this.liveState.timeStr = hh + ":" + mm;
+    this.liveState.dateStr = days[now.getDay()] + " " + now.getDate() + " " + months[now.getMonth()];
+
+    if (neededWidgets.has("system_stats")) {
+      const stats = this._computeSystemStats();
+      this.liveState.cpuPct = stats.cpuPct;
+      this.liveState.ramPct = stats.ramPct;
+    }
+    if (neededWidgets.has("volume")) {
+      const vol = await this._probeMacVolume();
+      if (vol) {
+        this.liveState.volume = vol.volume;
+        this.liveState.muted = vol.muted;
+      }
+    }
+    if (neededWidgets.has("now_playing")) {
+      const np = await this._probeNowPlaying();
+      if (np) {
+        this.liveState.playing = np.playing;
+        this.liveState.track = np.track;
+      }
+    }
+  }
+
+  _getLiveTileSpec(btn) {
+    const widget = btn.action && btn.action.widget;
+    if (widget === "clock") {
+      return {
+        label: btn.label || "Clock",
+        color: btn.color || "#1E293B",
+        bigText: this.liveState.timeStr || "00:00",
+        subText: this.liveState.dateStr || ""
+      };
+    }
+    if (widget === "volume") {
+      if (this.liveState.muted) {
+        return {
+          label: "Muted",
+          color: "#B91C1C",
+          bigText: "MUTE",
+          subText: this.liveState.volume + "%"
+        };
+      }
+      return {
+        label: btn.label || "Volume",
+        color: btn.color || "#16A34A",
+        bigText: this.liveState.volume + "%",
+        subText: "Sound On"
+      };
+    }
+    if (widget === "now_playing") {
+      const trackShort = (this.liveState.track || "").slice(0, 14);
+      if (this.liveState.playing) {
+        return {
+          label: trackShort || (btn.label || "Playing"),
+          color: "#1DB954",
+          bigText: "▶",
+          subText: trackShort ? "Playing" : "Music"
+        };
+      }
+      return {
+        label: trackShort || (btn.label || "Music"),
+        color: "#334155",
+        bigText: "❚❚",
+        subText: trackShort ? "Paused" : "Stopped"
+      };
+    }
+    if (widget === "system_stats") {
+      return {
+        label: btn.label || "Mac Stats",
+        color: this.liveState.cpuPct >= 80 ? "#B91C1C" : (btn.color || "#2563EB"),
+        bigText: this.liveState.cpuPct + "%",
+        subText: "RAM " + this.liveState.ramPct + "%"
+      };
+    }
+    return null;
+  }
+
+  _getTileBase64(btn) {
+    if (btn && btn.action && btn.action.type === "live") {
+      const spec = this._getLiveTileSpec(btn);
+      if (spec) {
+        const dyn = this.tileCache.getDynamicBase64(spec);
+        if (dyn) return dyn;
+      }
+    }
+    return this.tileCache.getIconBase64(btn);
   }
 
   _loadOrCreateToken() {
@@ -771,7 +1128,121 @@ class MacroDeckBridgeServer {
       ...this.config.pages,
       [PAGES_MENU_ID]: this._virtualPagesButtons()
     };
-    await this.tileCache.ensureTiles(allPages);
+    const staticPages = {};
+    const liveButtons = [];
+    for (const [pname, btns] of Object.entries(allPages)) {
+      staticPages[pname] = [];
+      for (const btn of btns) {
+        if (btn.action && btn.action.type === "live") {
+          liveButtons.push(btn);
+        } else {
+          staticPages[pname].push(btn);
+        }
+      }
+    }
+    await this.tileCache.ensureTiles(staticPages);
+    if (liveButtons.length > 0) {
+      const needed = this._collectLiveWidgets([liveButtons]);
+      await this._refreshLiveState(needed);
+      const specs = liveButtons.map((b) => this._getLiveTileSpec(b)).filter(Boolean);
+      await this.tileCache.ensureDynamicSpecs(specs);
+    }
+  }
+
+  exportDeckBundle() {
+    const embeddedIcons = {};
+    for (const btns of Object.values(this.config.pages || {})) {
+      for (const btn of btns) {
+        if (btn.customIcon && !embeddedIcons[btn.customIcon]) {
+          const full = resolveCustomIconPath(this.customIconsDir, btn.customIcon);
+          if (full) {
+            try {
+              const st = fs.statSync(full);
+              if (st.size > 0 && st.size <= 2 * 1024 * 1024) {
+                embeddedIcons[btn.customIcon] = fs.readFileSync(full).toString("base64");
+              }
+            } catch (_e) {
+              // Ignore unreadable icon
+            }
+          }
+        }
+      }
+    }
+    return {
+      format: "mac-deck-studio",
+      formatVersion: 1,
+      appVersion: "1.3.0",
+      exportedAt: new Date().toISOString(),
+      config: this.config,
+      embeddedIcons
+    };
+  }
+
+  async importDeckBundle(rawBundle) {
+    if (!rawBundle || typeof rawBundle !== "object") {
+      throw new Error("Invalid Mac Deck backup file");
+    }
+    const rawConfig = rawBundle.config && typeof rawBundle.config === "object" ? rawBundle.config : rawBundle;
+    if (!rawConfig.pages || typeof rawConfig.pages !== "object") {
+      throw new Error("Backup file does not contain valid deck pages");
+    }
+
+    const iconMap = {};
+    if (rawBundle.embeddedIcons && typeof rawBundle.embeddedIcons === "object") {
+      const entries = Object.entries(rawBundle.embeddedIcons).slice(0, 64);
+      for (const [origName, b64] of entries) {
+        if (typeof b64 !== "string" || b64.length > 3 * 1024 * 1024) continue;
+        try {
+          const buf = Buffer.from(b64, "base64");
+          if (buf.length === 0 || buf.length > 2 * 1024 * 1024) continue;
+          const ext = detectImageExtFromBuffer(buf);
+          if (!ext) continue;
+          const newName = "icon_" + crypto.randomBytes(8).toString("hex") + ext;
+          fs.writeFileSync(path.join(this.customIconsDir, newName), buf);
+          iconMap[origName] = newName;
+        } catch (_e) {
+          // Ignore malformed embedded icon
+        }
+      }
+    }
+
+    const cloned = JSON.parse(JSON.stringify(rawConfig));
+    let skippedApps = 0;
+    for (const [pageName, btns] of Object.entries(cloned.pages)) {
+      if (!Array.isArray(btns)) continue;
+      const kept = [];
+      for (const btn of btns) {
+        if (!btn || typeof btn !== "object" || !btn.action) continue;
+        if (btn.customIcon && iconMap[btn.customIcon]) {
+          btn.customIcon = iconMap[btn.customIcon];
+        } else if (btn.customIcon && !resolveCustomIconPath(this.customIconsDir, btn.customIcon)) {
+          delete btn.customIcon;
+        }
+        if (btn.action.type === "open_app" && !resolveAppPath(btn.action.app)) {
+          skippedApps += 1;
+          continue;
+        }
+        if (btn.action.type === "multi" && Array.isArray(btn.action.steps)) {
+          btn.action.steps = btn.action.steps.filter((st) => {
+            if (st && st.type === "open_app" && !resolveAppPath(st.app)) {
+              skippedApps += 1;
+              return false;
+            }
+            return true;
+          });
+          if (btn.action.steps.length === 0) continue;
+        }
+        kept.push(btn);
+      }
+      cloned.pages[pageName] = kept;
+    }
+
+    const saved = await this.saveConfig(cloned, cloned.default_page);
+    return {
+      ...saved,
+      importedPages: Object.keys(saved.config.pages).length,
+      skippedApps
+    };
   }
 
   importCustomIcon(sourcePath) {
@@ -842,7 +1313,7 @@ class MacroDeckBridgeServer {
     const previews = {};
     for (const [pageName, buttons] of Object.entries(this.config.pages)) {
       for (const btn of buttons) {
-        const b64 = this.tileCache.getIconBase64(btn);
+        const b64 = this._getTileBase64(btn);
         if (b64) {
           previews[`${pageName}:${btn.row}:${btn.col}`] = b64;
         }
@@ -853,6 +1324,7 @@ class MacroDeckBridgeServer {
       previews,
       mediaActions: MEDIA_ACTIONS_META,
       hotkeyPresets: HOTKEY_PRESETS,
+      liveWidgets: LIVE_WIDGETS_META,
       symbols: CURATED_SYMBOLS
     };
   }
@@ -886,13 +1358,16 @@ class MacroDeckBridgeServer {
       : (this.config.pages[pageName] || this.config.pages[this.config.default_page] || []);
     return {
       Method: "GET_BUTTONS",
-      Buttons: buttons.map((btn) => ({
-        Position_X: btn.col,
-        Position_Y: btn.row,
-        BackgroundColorHex: btn.color,
-        IconBase64: this.tileCache.getIconBase64(btn),
-        LabelBase64: null
-      }))
+      Buttons: buttons.map((btn) => {
+        const liveSpec = btn.action && btn.action.type === "live" ? this._getLiveTileSpec(btn) : null;
+        return {
+          Position_X: btn.col,
+          Position_Y: btn.row,
+          BackgroundColorHex: liveSpec ? liveSpec.color : btn.color,
+          IconBase64: this._getTileBase64(btn),
+          LabelBase64: null
+        };
+      })
     };
   }
 
@@ -1017,6 +1492,59 @@ class MacroDeckBridgeServer {
     return { ok: true };
   }
 
+  async _execWebhook(action) {
+    const safeUrl = validateWebhookUrl(action.url);
+    if (!safeUrl) return { ok: false, warning: "Blocked or invalid webhook URL" };
+    const method = action.method === "GET" ? "GET" : "POST";
+    const headers = { "User-Agent": "Mac-Deck-Studio/1.3.0" };
+    const opts = {
+      method,
+      headers,
+      redirect: "error",
+      signal: AbortSignal.timeout(8000)
+    };
+    if (method === "POST" && action.body) {
+      let isJson = false;
+      try {
+        JSON.parse(action.body);
+        isJson = true;
+      } catch (_e) {
+        isJson = false;
+      }
+      headers["Content-Type"] = isJson ? "application/json" : "text/plain; charset=utf-8";
+      opts.body = action.body;
+    }
+    try {
+      const resp = await fetch(safeUrl, opts);
+      if (!resp.ok) {
+        return { ok: false, warning: `Webhook returned HTTP ${resp.status}` };
+      }
+      return { ok: true, status: resp.status };
+    } catch (err) {
+      return { ok: false, warning: "Webhook error: " + (err && err.message ? err.message : "request failed") };
+    }
+  }
+
+  async _execLiveTap(action) {
+    const widget = action.widget;
+    if (widget === "volume") {
+      await new Promise((r) => execFile(MEDIA_COMMANDS.mute[0], MEDIA_COMMANDS.mute[1], () => r()));
+      setTimeout(() => this._tickLiveWidgets(true), 220);
+      return { ok: true, label: "Toggled Mute" };
+    }
+    if (widget === "now_playing") {
+      await new Promise((r) => execFile(MEDIA_COMMANDS.play_pause[0], MEDIA_COMMANDS.play_pause[1], () => r()));
+      setTimeout(() => this._tickLiveWidgets(true), 300);
+      return { ok: true, label: "Toggled Play/Pause" };
+    }
+    if (widget === "system_stats") {
+      execFile("/usr/bin/open", ["-a", "/System/Applications/Utilities/Activity Monitor.app"], () => {});
+      return { ok: true, label: "Opened Activity Monitor" };
+    }
+    await this._tickLiveWidgets(true);
+    return { ok: true, label: "Refreshed Live Tile" };
+  }
+
   async _execSingleAction(action, currentPage) {
     if (!action || typeof action !== "object") return { nextPage: currentPage, warning: null };
 
@@ -1076,6 +1604,20 @@ class MacroDeckBridgeServer {
       this.lastEvent = res.ok ? `Ran Shortcut: ${action.name}` : (res.warning || "Shortcut failed");
       this.onChange();
       return { nextPage: currentPage, warning: res.ok ? null : res.warning };
+    }
+
+    if (action.type === "webhook") {
+      const res = await this._execWebhook(action);
+      this.lastEvent = res.ok ? `Webhook ${res.status} OK` : (res.warning || "Webhook failed");
+      this.onChange();
+      return { nextPage: currentPage, warning: res.ok ? null : res.warning };
+    }
+
+    if (action.type === "live") {
+      const res = await this._execLiveTap(action);
+      this.lastEvent = res.label || "Live tile tapped";
+      this.onChange();
+      return { nextPage: currentPage, warning: null };
     }
 
     if (action.type === "delay") {
@@ -1329,6 +1871,112 @@ class MacroDeckBridgeServer {
     socket.on("error", cleanup);
   }
 
+  async _tickFrontmostApp() {
+    if (this._pollingApp || this.activeClients.size === 0) return;
+    const triggers = this.config && this.config.pageTriggers ? this.config.pageTriggers : {};
+    const entries = Object.entries(triggers).filter(([, apps]) => Array.isArray(apps) && apps.length > 0);
+    if (entries.length === 0) return;
+
+    this._pollingApp = true;
+    try {
+      const front = await this._probeFrontmostApp();
+      if (!front || front === this._lastFrontApp) return;
+      this._lastFrontApp = front;
+      const frontLow = front.toLowerCase();
+      for (const [pageName, apps] of entries) {
+        if (!this.config.pages[pageName]) continue;
+        const matched = apps.some((a) => {
+          const al = String(a || "").toLowerCase();
+          return al === frontLow || al.replace(/^adobe\s+/, "") === frontLow.replace(/^adobe\s+/, "");
+        });
+        if (matched) {
+          let switched = false;
+          for (const client of Array.from(this.activeClients)) {
+            if (client.currentPage !== PAGES_MENU_ID && client.currentPage !== pageName) {
+              client.currentPage = pageName;
+              try {
+                this._sendWsJson(client.socket, this._buildButtonsMessage(pageName));
+                switched = true;
+              } catch (_e) {
+                this.activeClients.delete(client);
+              }
+            }
+          }
+          if (switched) {
+            this.lastEvent = `Auto-switched -> ${pageName} (${front})`;
+            this.onChange();
+          }
+          break;
+        }
+      }
+    } finally {
+      this._pollingApp = false;
+    }
+  }
+
+  async _tickLiveWidgets(force = false) {
+    if (this._pollingLive) return;
+    if (this.activeClients.size === 0 && !force) return;
+
+    const visiblePages = new Set();
+    for (const c of this.activeClients) {
+      if (c.currentPage && c.currentPage !== PAGES_MENU_ID) {
+        visiblePages.add(c.currentPage);
+      }
+    }
+    const pageLists = Array.from(visiblePages).map((p) => this.config.pages[p] || []);
+    const liveBtns = [];
+    for (const list of pageLists) {
+      for (const btn of list) {
+        if (btn.action && btn.action.type === "live") liveBtns.push(btn);
+      }
+    }
+    if (liveBtns.length === 0) return;
+
+    this._pollingLive = true;
+    try {
+      const needed = this._collectLiveWidgets([liveBtns]);
+      await this._refreshLiveState(needed);
+      const specs = liveBtns.map((b) => this._getLiveTileSpec(b)).filter(Boolean);
+      const sig = JSON.stringify(specs);
+      if (!force && sig === this._lastLiveSignature) return;
+      this._lastLiveSignature = sig;
+      await this.tileCache.ensureDynamicSpecs(specs);
+      for (const client of Array.from(this.activeClients)) {
+        if (visiblePages.has(client.currentPage)) {
+          try {
+            this._sendWsJson(client.socket, this._buildButtonsMessage(client.currentPage));
+          } catch (_e) {
+            this.activeClients.delete(client);
+          }
+        }
+      }
+    } finally {
+      this._pollingLive = false;
+    }
+  }
+
+  _startWatchers() {
+    this._stopWatchers();
+    this._appWatchTimer = setInterval(() => {
+      this._tickFrontmostApp().catch(() => {});
+    }, 1500);
+    this._liveTimer = setInterval(() => {
+      this._tickLiveWidgets(false).catch(() => {});
+    }, 4000);
+  }
+
+  _stopWatchers() {
+    if (this._appWatchTimer) {
+      clearInterval(this._appWatchTimer);
+      this._appWatchTimer = null;
+    }
+    if (this._liveTimer) {
+      clearInterval(this._liveTimer);
+      this._liveTimer = null;
+    }
+  }
+
   async start(overrideHost) {
     await this.renderAllTiles();
     const bindHost = overrideHost || getLocalLanIp();
@@ -1343,10 +1991,12 @@ class MacroDeckBridgeServer {
       this.server.once("error", reject);
       this.server.listen(this.settings.port, bindHost, () => resolve());
     });
+    this._startWatchers();
     this.onChange();
   }
 
   async stop() {
+    this._stopWatchers();
     for (const client of Array.from(this.activeClients)) {
       try {
         client.socket.destroy();

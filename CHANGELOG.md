@@ -5,6 +5,25 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.3.0] — 2026-11-29
+
+### Added
+- **Auto-Switching App Profiles ("Smart Deck"):** Link any macOS application to a deck page directly below the page tabs (`Auto-switch on app`). When that app becomes active in the foreground on your Mac, connected Echo Show 5 / tablet screens automatically switch to the linked page (while respecting the `All Pages` menu).
+- **Live Dynamic Tiles (`Live`):** Real-time updating widgets rendered via macOS AppKit with monospaced digits and dynamic status colors:
+  - **Clock:** Live time and date.
+  - **Volume:** Live macOS output volume `%` and mute state (switches red when muted; tap to toggle mute).
+  - **Now Playing:** Live Spotify / Apple Music playback state and track title (tap to play/pause).
+  - **Mac Stats:** Live CPU `%` and RAM `%` usage (switches red under high CPU load; tap to open Activity Monitor).
+- **Webhooks / Automation Triggers (`Webhook`):** Send one-tap `POST` or `GET` HTTP requests (with optional JSON or text payloads) to trigger **n8n**, **Make**, **Zapier**, **Home Assistant**, local APIs, or **Affinity Smart AI** automations — with built-in cloud-metadata SSRF blocking and no redirect following.
+- **Deck Backup & Shareable Packs (Export / Import):** Export your entire deck (all pages, routines, app auto-switch triggers, and embedded custom tile icons) to a single `.macdeck.json` file from **Settings**, and import packs cleanly on any Mac (automatically skipping apps not installed on the target Mac).
+- **Built-in GitHub Update Notifier:** Checks GitHub Releases on launch and displays a subtle `Update vX.Y.Z` pill in the top bar whenever a newer version is available.
+
+### Improved
+- Upgraded the Action Type picker to a clean 2×5 grid covering all 10 action types.
+- Pages with linked auto-switch apps now display a blue indicator dot on their page tab.
+
+---
+
 ## [1.2.0] — 2026-11-29
 
 ### Added
