@@ -29,7 +29,9 @@
     dirty: false,
     dirtySlots: new Set(),
     saving: false,
-    dragSource: null
+    dragSource: null,
+    tabHoverTimer: null,
+    tabHoverTarget: null
   };
 
   const els = {
@@ -73,6 +75,9 @@
     colorSwatches: document.getElementById("colorSwatches"),
     colorPicker: document.getElementById("colorPicker"),
     colorHexValue: document.getElementById("colorHexValue"),
+    panelMovePage: document.getElementById("panelMovePage"),
+    moveToPageSelect: document.getElementById("moveToPageSelect"),
+    btnMoveToPage: document.getElementById("btnMoveToPage"),
     symbolGrid: document.getElementById("symbolGrid"),
     settingsBackdrop: document.getElementById("settingsBackdrop"),
     settingsAllowedIps: document.getElementById("settingsAllowedIps"),
@@ -118,14 +123,16 @@
     setTimeout(() => toast.remove(), 3200);
   }
 
-  function setDirty(isDirty, slotKey = null) {
+  function setDirty(isDirty, slotKey = null, markPreviewStale = true) {
     state.dirty = isDirty;
     if (!isDirty) {
       state.dirtySlots.clear();
-    } else if (slotKey) {
-      state.dirtySlots.add(slotKey);
-    } else {
-      state.dirtySlots.add(state.currentPage + ":" + state.selected.row + ":" + state.selected.col);
+    } else if (markPreviewStale) {
+      if (slotKey) {
+        state.dirtySlots.add(slotKey);
+      } else {
+        state.dirtySlots.add(state.currentPage + ":" + state.selected.row + ":" + state.selected.col);
+      }
     }
     els.dirtyDot.classList.toggle("hidden", !isDirty);
     els.saveLabel.textContent = isDirty ? "Save & Sync" : "Synced";
@@ -213,6 +220,108 @@
     }
   }
 
+  function clearTabHover() {
+    if (state.tabHoverTimer) {
+      clearTimeout(state.tabHoverTimer);
+      state.tabHoverTimer = null;
+    }
+    state.tabHoverTarget = null;
+    for (const tab of els.pageTabs.querySelectorAll(".page-tab.drop-target")) {
+      tab.classList.remove("drop-target");
+    }
+  }
+
+  function clearDragState() {
+    clearTabHover();
+    state.dragSource = null;
+    for (const tile of els.deckGrid.querySelectorAll(".deck-tile.dragging, .deck-tile.drag-over")) {
+      tile.classList.remove("dragging", "drag-over");
+    }
+  }
+
+  function findFirstEmptySlot(pageName) {
+    const rows = state.config.grid.rows;
+    const cols = state.config.grid.columns;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (!findButton(r, c, pageName)) return { row: r, col: c };
+      }
+    }
+    return null;
+  }
+
+  function moveOrSwapBetweenPages(srcPage, r1, c1, dstPage, r2, c2) {
+    if (srcPage === dstPage && r1 === r2 && c1 === c2) return false;
+    const srcList = getPageButtons(srcPage);
+    const dstList = getPageButtons(dstPage);
+    const srcIdx = srcList.findIndex((b) => b.row === r1 && b.col === c1);
+    const dstIdx = dstList.findIndex((b) => b.row === r2 && b.col === c2);
+    const srcBtn = srcIdx !== -1 ? srcList[srcIdx] : null;
+    const dstBtn = dstIdx !== -1 ? dstList[dstIdx] : null;
+    if (!srcBtn && !dstBtn) return false;
+
+    if (srcPage === dstPage) {
+      if (srcBtn) { srcBtn.row = r2; srcBtn.col = c2; }
+      if (dstBtn) { dstBtn.row = r1; dstBtn.col = c1; }
+    } else {
+      if (srcIdx !== -1) srcList.splice(srcIdx, 1);
+      if (dstIdx !== -1) dstList.splice(dstIdx, 1);
+      if (srcBtn) {
+        srcBtn.row = r2;
+        srcBtn.col = c2;
+        dstList.push(srcBtn);
+      }
+      if (dstBtn) {
+        dstBtn.row = r1;
+        dstBtn.col = c1;
+        srcList.push(dstBtn);
+      }
+    }
+
+    const srcKey = srcPage + ":" + r1 + ":" + c1;
+    const dstKey = dstPage + ":" + r2 + ":" + c2;
+    const srcPreview = state.previews[srcKey];
+    const dstPreview = state.previews[dstKey];
+    if (dstPreview !== undefined) state.previews[srcKey] = dstPreview;
+    else delete state.previews[srcKey];
+    if (srcPreview !== undefined) state.previews[dstKey] = srcPreview;
+    else delete state.previews[dstKey];
+
+    const srcWasDirty = state.dirtySlots.has(srcKey);
+    const dstWasDirty = state.dirtySlots.has(dstKey);
+    state.dirtySlots.delete(srcKey);
+    state.dirtySlots.delete(dstKey);
+    if (dstWasDirty) state.dirtySlots.add(srcKey);
+    if (srcWasDirty) state.dirtySlots.add(dstKey);
+
+    if (state.currentPage === dstPage) {
+      state.selected = { row: r2, col: c2 };
+    }
+    setDirty(true, null, false);
+    renderAll();
+
+    if (srcPage !== dstPage) {
+      if (srcBtn && dstBtn) {
+        showToast("Swapped '" + srcBtn.label + "' (" + srcPage + ") with '" + dstBtn.label + "' (" + dstPage + ")");
+      } else if (srcBtn) {
+        showToast("Moved '" + srcBtn.label + "' to '" + dstPage + "' (Row " + (r2 + 1) + " · Col " + (c2 + 1) + ") — press Cmd+S to sync");
+      }
+    }
+    return true;
+  }
+
+  function moveTileToPageFirstEmpty(srcPage, r1, c1, dstPage) {
+    if (!dstPage || srcPage === dstPage) return false;
+    const srcBtn = findButton(r1, c1, srcPage);
+    if (!srcBtn) return false;
+    const slot = findFirstEmptySlot(dstPage);
+    if (!slot) {
+      showToast("Page '" + dstPage + "' is full — hover over the tab while dragging to swap with a specific slot", true);
+      return false;
+    }
+    return moveOrSwapBetweenPages(srcPage, r1, c1, dstPage, slot.row, slot.col);
+  }
+
   function renderPageTabs() {
     els.pageTabs.replaceChildren();
     const pages = Object.keys(state.config.pages);
@@ -223,10 +332,50 @@
       tab.textContent = name;
       tab.setAttribute("role", "tab");
       tab.setAttribute("aria-selected", String(name === state.currentPage));
+      tab.title = "Click to view '" + name + "', or drag a tile onto this tab to move it there";
+
       tab.addEventListener("click", () => {
         state.currentPage = name;
         renderAll();
       });
+
+      tab.addEventListener("dragover", (ev) => {
+        if (!state.dragSource) return;
+        if (state.dragSource.page === name && state.currentPage === name) return;
+        ev.preventDefault();
+        ev.dataTransfer.dropEffect = "move";
+        tab.classList.add("drop-target");
+        if (name !== state.currentPage && state.tabHoverTarget !== name) {
+          if (state.tabHoverTimer) clearTimeout(state.tabHoverTimer);
+          state.tabHoverTarget = name;
+          state.tabHoverTimer = setTimeout(() => {
+            state.tabHoverTimer = null;
+            if (!state.dragSource) return;
+            state.currentPage = name;
+            renderPageTabs();
+            renderDeckGrid();
+          }, 550);
+        }
+      });
+
+      tab.addEventListener("dragleave", (ev) => {
+        if (ev.relatedTarget && tab.contains(ev.relatedTarget)) return;
+        tab.classList.remove("drop-target");
+        if (state.tabHoverTarget === name) {
+          if (state.tabHoverTimer) clearTimeout(state.tabHoverTimer);
+          state.tabHoverTimer = null;
+          state.tabHoverTarget = null;
+        }
+      });
+
+      tab.addEventListener("drop", (ev) => {
+        ev.preventDefault();
+        const src = state.dragSource;
+        clearDragState();
+        if (!src || src.page === name) return;
+        moveTileToPageFirstEmpty(src.page, src.row, src.col, name);
+      });
+
       els.pageTabs.appendChild(tab);
     }
     els.btnDeletePage.disabled = pages.length <= 1 || state.currentPage === state.config.default_page;
@@ -283,12 +432,20 @@
         });
 
         tile.addEventListener("dragstart", (ev) => {
-          state.dragSource = { row: r, col: c };
+          state.dragSource = { page: state.currentPage, row: r, col: c };
+          tile.classList.add("dragging");
           ev.dataTransfer.effectAllowed = "move";
+          ev.dataTransfer.setData("text/plain", state.currentPage + ":" + r + ":" + c);
+        });
+
+        tile.addEventListener("dragend", () => {
+          clearDragState();
         });
 
         tile.addEventListener("dragover", (ev) => {
+          if (!state.dragSource) return;
           ev.preventDefault();
+          ev.dataTransfer.dropEffect = "move";
           tile.classList.add("drag-over");
         });
 
@@ -296,30 +453,15 @@
 
         tile.addEventListener("drop", (ev) => {
           ev.preventDefault();
-          tile.classList.remove("drag-over");
-          if (!state.dragSource) return;
           const src = state.dragSource;
-          state.dragSource = null;
-          if (src.row === r && src.col === c) return;
-          swapSlots(src.row, src.col, r, c);
+          clearDragState();
+          if (!src) return;
+          moveOrSwapBetweenPages(src.page, src.row, src.col, state.currentPage, r, c);
         });
 
         els.deckGrid.appendChild(tile);
       }
     }
-  }
-
-  function swapSlots(r1, c1, r2, c2) {
-    const a = findButton(r1, c1);
-    const b = findButton(r2, c2);
-    if (!a && !b) return;
-    if (a) { a.row = r2; a.col = c2; }
-    if (b) { b.row = r1; b.col = c1; }
-    state.selected = { row: r2, col: c2 };
-    setDirty(true, state.currentPage + ":" + r1 + ":" + c1);
-    setDirty(true, state.currentPage + ":" + r2 + ":" + c2);
-    renderDeckGrid();
-    renderInspector();
   }
 
   function renderAppPicker(selectedApp) {
@@ -496,6 +638,22 @@
       renderTargetPageOptions(btn && btn.action.type === "page" ? btn.action.page : "__pages__");
       renderSymbolGrid(btn ? btn.symbol : "square.grid.2x2.fill");
     }
+
+    const otherPages = Object.keys(state.config.pages).filter((p) => p !== state.currentPage);
+    if (btn && otherPages.length > 0) {
+      const prevChoice = els.moveToPageSelect.value;
+      els.moveToPageSelect.replaceChildren();
+      for (const name of otherPages) {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        if (name === prevChoice) opt.selected = true;
+        els.moveToPageSelect.appendChild(opt);
+      }
+      els.panelMovePage.classList.remove("hidden");
+    } else {
+      els.panelMovePage.classList.add("hidden");
+    }
   }
 
   function renderAll() {
@@ -622,6 +780,22 @@
       upsertButton(state.selected.row, state.selected.col, null);
       renderDeckGrid();
       renderInspector();
+    });
+
+    els.btnMoveToPage.addEventListener("click", () => {
+      const targetPage = els.moveToPageSelect.value;
+      if (!targetPage) return;
+      moveTileToPageFirstEmpty(state.currentPage, state.selected.row, state.selected.col, targetPage);
+    });
+
+    window.addEventListener("dragend", () => {
+      if (state.dragSource) clearDragState();
+    });
+
+    window.addEventListener("pointermove", (ev) => {
+      if (state.dragSource && ev.buttons === 0) {
+        clearDragState();
+      }
     });
 
     els.btnTestAction.addEventListener("click", async () => {

@@ -55,6 +55,7 @@
               <div class="deck-grid" id="deckGrid" role="grid" aria-label="Macro Deck Grid"></div>
             </div>
           </div>
+          <div class="stage-hint">Drag tiles to reorder, drop onto a page tab to move across pages, or hover a tab to pick a slot.</div>
           <div class="stage-footer">
             <span class="stage-meta" id="bridgeEndpoint">Waiting...</span>
             <button type="button" class="credit-link" id="btnFooterAbout">Free tool by Patrick Matthews · Affinity Smart AI (ASAI)</button>
@@ -122,6 +123,14 @@
                 <input type="color" id="colorPicker" value="#1DB954">
                 <span class="mono-tag" id="colorHexValue">#1DB954</span>
               </label>
+            </div>
+          </div>
+
+          <div class="field-group" id="panelMovePage">
+            <label class="field-label" for="moveToPageSelect">Move Tile to Another Page</label>
+            <div class="move-row">
+              <select id="moveToPageSelect" class="input"></select>
+              <button type="button" class="btn btn-secondary" id="btnMoveToPage">Move</button>
             </div>
           </div>
 
