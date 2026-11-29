@@ -22,7 +22,9 @@
     config: null,
     previews: {},
     apps: [],
+    shortcuts: [],
     mediaActions: [],
+    hotkeyPresets: [],
     symbols: [],
     currentPage: "home",
     selected: { row: 0, col: 0 },
@@ -31,7 +33,8 @@
     saving: false,
     dragSource: null,
     tabHoverTimer: null,
-    tabHoverTarget: null
+    tabHoverTarget: null,
+    recordingHotkey: false
   };
 
   const els = {
@@ -54,6 +57,7 @@
     newPageInput: document.getElementById("newPageInput"),
     btnCreatePageConfirm: document.getElementById("btnCreatePageConfirm"),
     btnCreatePageCancel: document.getElementById("btnCreatePageCancel"),
+    echoBezel: document.querySelector(".echo-bezel"),
     deckGrid: document.getElementById("deckGrid"),
     slotHeading: document.getElementById("slotHeading"),
     slotSub: document.getElementById("slotSub"),
@@ -63,18 +67,42 @@
     panelApp: document.getElementById("panelApp"),
     panelUrl: document.getElementById("panelUrl"),
     panelMedia: document.getElementById("panelMedia"),
+    panelHotkey: document.getElementById("panelHotkey"),
+    panelSnippet: document.getElementById("panelSnippet"),
+    panelShortcut: document.getElementById("panelShortcut"),
+    panelMulti: document.getElementById("panelMulti"),
     panelPage: document.getElementById("panelPage"),
+    panelCustomIcon: document.getElementById("panelCustomIcon"),
     panelSymbol: document.getElementById("panelSymbol"),
     appSearchInput: document.getElementById("appSearchInput"),
     appPickerList: document.getElementById("appPickerList"),
     urlInput: document.getElementById("urlInput"),
     urlPresets: document.getElementById("urlPresets"),
     mediaPickerList: document.getElementById("mediaPickerList"),
+    hotkeyRecorderBtn: document.getElementById("hotkeyRecorderBtn"),
+    hotkeyDisplay: document.getElementById("hotkeyDisplay"),
+    hotkeyRecorderHint: document.getElementById("hotkeyRecorderHint"),
+    hotkeyPresets: document.getElementById("hotkeyPresets"),
+    btnOpenAccessibility: document.getElementById("btnOpenAccessibility"),
+    snippetInput: document.getElementById("snippetInput"),
+    snippetPressEnter: document.getElementById("snippetPressEnter"),
+    btnOpenAccessibilitySnippet: document.getElementById("btnOpenAccessibilitySnippet"),
+    shortcutSelect: document.getElementById("shortcutSelect"),
+    shortcutHint: document.getElementById("shortcutHint"),
+    btnRefreshShortcuts: document.getElementById("btnRefreshShortcuts"),
+    multiStepsList: document.getElementById("multiStepsList"),
+    multiStepType: document.getElementById("multiStepType"),
+    multiStepSelect: document.getElementById("multiStepSelect"),
+    multiStepText: document.getElementById("multiStepText"),
+    btnAddMultiStep: document.getElementById("btnAddMultiStep"),
     targetPageSelect: document.getElementById("targetPageSelect"),
     labelInput: document.getElementById("labelInput"),
     colorSwatches: document.getElementById("colorSwatches"),
     colorPicker: document.getElementById("colorPicker"),
     colorHexValue: document.getElementById("colorHexValue"),
+    btnPickCustomIcon: document.getElementById("btnPickCustomIcon"),
+    customIconName: document.getElementById("customIconName"),
+    btnClearCustomIcon: document.getElementById("btnClearCustomIcon"),
     panelMovePage: document.getElementById("panelMovePage"),
     moveToPageSelect: document.getElementById("moveToPageSelect"),
     btnMoveToPage: document.getElementById("btnMoveToPage"),
@@ -82,6 +110,7 @@
     settingsBackdrop: document.getElementById("settingsBackdrop"),
     settingsAllowedIps: document.getElementById("settingsAllowedIps"),
     settingsAllowPrivateLan: document.getElementById("settingsAllowPrivateLan"),
+    settingsGridPreset: document.getElementById("settingsGridPreset"),
     settingsPort: document.getElementById("settingsPort"),
     settingsOpenAtLogin: document.getElementById("settingsOpenAtLogin"),
     btnCloseSettings: document.getElementById("btnCloseSettings"),
@@ -192,6 +221,40 @@
         color: m.color,
         symbol: m.symbol,
         action: { type: "media", cmd: m.cmd }
+      };
+    } else if (defaultType === "hotkey") {
+      btn = {
+        row, col,
+        label: "Mute Mic",
+        color: "#B91C1C",
+        symbol: "mic.slash.fill",
+        action: { type: "hotkey", key: "m", modifiers: ["command", "shift"] }
+      };
+    } else if (defaultType === "snippet") {
+      btn = {
+        row, col,
+        label: "Snippet",
+        color: "#0F766E",
+        symbol: "text.quote",
+        action: { type: "snippet", text: "https://affinitysmartai.co.uk", pressEnter: false }
+      };
+    } else if (defaultType === "shortcut") {
+      const firstSc = state.shortcuts[0] || "";
+      btn = {
+        row, col,
+        label: (firstSc || "Shortcut").slice(0, 14),
+        color: "#5B4CE2",
+        symbol: "wand.and.stars",
+        action: { type: "shortcut", name: firstSc }
+      };
+    } else if (defaultType === "multi") {
+      const firstApp = state.apps[0] || "Finder";
+      btn = {
+        row, col,
+        label: "Work Mode",
+        color: "#7C3AED",
+        symbol: "square.stack.3d.up.fill",
+        action: { type: "multi", steps: [{ type: "open_app", app: firstApp }] }
       };
     } else {
       btn = {
@@ -387,6 +450,10 @@
     const cols = state.config.grid.columns;
     els.deckGrid.style.gridTemplateColumns = "repeat(" + cols + ", 1fr)";
     els.deckGrid.style.gridTemplateRows = "repeat(" + rows + ", 1fr)";
+    if (els.echoBezel) {
+      const ratio = Math.max(1.25, Math.min(2.15, (cols / rows) * 1.04));
+      els.echoBezel.style.aspectRatio = ratio.toFixed(3);
+    }
 
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
@@ -601,7 +668,260 @@
     }
   }
 
+  const MOD_SYMBOLS = {
+    control: "⌃",
+    option: "⌥",
+    shift: "⇧",
+    command: "⌘"
+  };
+
+  function formatHotkey(action) {
+    if (!action || action.type !== "hotkey") return "None";
+    const order = ["control", "option", "shift", "command"];
+    const mods = Array.isArray(action.modifiers) ? action.modifiers : [];
+    const parts = order.filter((m) => mods.includes(m)).map((m) => MOD_SYMBOLS[m]);
+    const keyMap = {
+      space: "Space", return: "Return", tab: "Tab", escape: "Esc", delete: "Del",
+      left: "←", right: "→", up: "↑", down: "↓", home: "Home", end: "End",
+      pageup: "PgUp", pagedown: "PgDn"
+    };
+    const k = String(action.key || "").toLowerCase();
+    parts.push(keyMap[k] || k.toUpperCase());
+    return parts.join(" ");
+  }
+
+  function mapKeyboardEventToKey(ev) {
+    const code = ev.code || "";
+    if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
+    if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+    if (/^F([1-9]|1[0-2])$/.test(code)) return code.toLowerCase();
+    const special = {
+      Space: "space", Enter: "return", Tab: "tab", Escape: "escape",
+      Backspace: "delete", Delete: "delete",
+      ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down",
+      Home: "home", End: "end", PageUp: "pageup", PageDown: "pagedown",
+      Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]",
+      Semicolon: ";", Quote: "'", Comma: ",", Period: ".",
+      Slash: "/", Backslash: "\\", Backquote: "`"
+    };
+    return special[code] || null;
+  }
+
+  function stopHotkeyRecording() {
+    state.recordingHotkey = false;
+    els.hotkeyRecorderBtn.classList.remove("recording");
+    els.hotkeyRecorderHint.textContent = "Click to record";
+  }
+
+  function renderHotkeyPresets() {
+    els.hotkeyPresets.replaceChildren();
+    for (const preset of state.hotkeyPresets) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "preset-chip";
+      chip.textContent = preset.label;
+      chip.addEventListener("click", () => {
+        stopHotkeyRecording();
+        const btn = ensureButtonForSelected("hotkey");
+        delete btn.app;
+        btn.label = preset.label;
+        btn.color = preset.color;
+        btn.symbol = preset.symbol;
+        btn.action = { type: "hotkey", key: preset.key, modifiers: [...preset.modifiers] };
+        setDirty(true);
+        renderDeckGrid();
+        renderInspector();
+      });
+      els.hotkeyPresets.appendChild(chip);
+    }
+  }
+
+  function renderShortcutOptions(selectedName) {
+    els.shortcutSelect.replaceChildren();
+    if (!state.shortcuts.length) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "No shortcuts found in Apple Shortcuts.app";
+      els.shortcutSelect.appendChild(opt);
+      els.shortcutSelect.disabled = true;
+      els.shortcutHint.textContent = "Create a shortcut in macOS Shortcuts.app, then click Refresh List.";
+      return;
+    }
+    els.shortcutSelect.disabled = false;
+    els.shortcutHint.textContent = "Runs any Shortcut created in macOS Shortcuts.app (including HomeKit & Focus Modes).";
+    for (const name of state.shortcuts) {
+      const opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = name;
+      if (name === selectedName) opt.selected = true;
+      els.shortcutSelect.appendChild(opt);
+    }
+  }
+
+  function describeStep(step) {
+    if (!step || typeof step !== "object") return "Step";
+    if (step.type === "open_app") return "App: " + step.app;
+    if (step.type === "open_url") {
+      try { return "URL: " + new URL(step.url).hostname; } catch (_e) { return "URL: " + step.url; }
+    }
+    if (step.type === "media") {
+      const found = state.mediaActions.find((m) => m.cmd === step.cmd);
+      return "Media: " + (found ? found.label : step.cmd);
+    }
+    if (step.type === "shortcut") return "Shortcut: " + step.name;
+    if (step.type === "delay") return "Wait " + step.ms + " ms";
+    if (step.type === "page") return "Page: " + (step.page === "__pages__" ? "All Pages" : step.page);
+    if (step.type === "hotkey") return "Hotkey: " + formatHotkey(step);
+    if (step.type === "snippet") return "Snippet: " + String(step.text || "").slice(0, 20);
+    return step.type;
+  }
+
+  function renderMultiStepValueControl() {
+    const kind = els.multiStepType.value;
+    if (kind === "open_url") {
+      els.multiStepSelect.classList.add("hidden");
+      els.multiStepText.classList.remove("hidden");
+      els.multiStepText.placeholder = "https://mail.google.com";
+      return;
+    }
+    els.multiStepText.classList.add("hidden");
+    els.multiStepSelect.classList.remove("hidden");
+    els.multiStepSelect.replaceChildren();
+    if (kind === "open_app") {
+      for (const appName of state.apps) {
+        const opt = document.createElement("option");
+        opt.value = appName;
+        opt.textContent = appName;
+        els.multiStepSelect.appendChild(opt);
+      }
+    } else if (kind === "media") {
+      for (const m of state.mediaActions) {
+        const opt = document.createElement("option");
+        opt.value = m.cmd;
+        opt.textContent = m.label;
+        els.multiStepSelect.appendChild(opt);
+      }
+    } else if (kind === "shortcut") {
+      const list = state.shortcuts.length ? state.shortcuts : ["(No Apple Shortcuts found)"];
+      for (const sc of list) {
+        const opt = document.createElement("option");
+        opt.value = state.shortcuts.length ? sc : "";
+        opt.textContent = sc;
+        els.multiStepSelect.appendChild(opt);
+      }
+    } else if (kind === "delay") {
+      for (const ms of [250, 500, 1000, 2000, 3000]) {
+        const opt = document.createElement("option");
+        opt.value = String(ms);
+        opt.textContent = ms >= 1000 ? (ms / 1000) + " second" + (ms > 1000 ? "s" : "") : ms + " ms";
+        els.multiStepSelect.appendChild(opt);
+      }
+    } else if (kind === "page") {
+      const allOpt = document.createElement("option");
+      allOpt.value = "__pages__";
+      allOpt.textContent = "All Pages Menu";
+      els.multiStepSelect.appendChild(allOpt);
+      for (const name of Object.keys(state.config.pages)) {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        els.multiStepSelect.appendChild(opt);
+      }
+    }
+  }
+
+  function renderMultiSteps(steps) {
+    els.multiStepsList.replaceChildren();
+    const list = Array.isArray(steps) ? steps : [];
+    if (!list.length) {
+      const empty = document.createElement("div");
+      empty.className = "field-hint";
+      empty.textContent = "No steps yet — add an app, website, media action, or shortcut below.";
+      els.multiStepsList.appendChild(empty);
+    } else {
+      list.forEach((step, idx) => {
+        const row = document.createElement("div");
+        row.className = "multi-step-item";
+        const left = document.createElement("div");
+        left.className = "multi-step-left";
+        const badge = document.createElement("span");
+        badge.className = "multi-step-badge";
+        badge.textContent = String(idx + 1);
+        const txt = document.createElement("span");
+        txt.className = "multi-step-text";
+        txt.textContent = describeStep(step);
+        left.appendChild(badge);
+        left.appendChild(txt);
+
+        const rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "multi-step-remove";
+        rm.textContent = "×";
+        rm.title = "Remove step";
+        rm.addEventListener("click", () => {
+          const btn = findButton(state.selected.row, state.selected.col);
+          if (!btn || btn.action.type !== "multi") return;
+          btn.action.steps.splice(idx, 1);
+          setDirty(true);
+          renderInspector();
+        });
+
+        row.appendChild(left);
+        row.appendChild(rm);
+        els.multiStepsList.appendChild(row);
+      });
+    }
+    els.btnAddMultiStep.disabled = list.length >= 8;
+    renderMultiStepValueControl();
+  }
+
+  function applyGridResize(newRows, newCols) {
+    const oldRows = state.config.grid.rows;
+    const oldCols = state.config.grid.columns;
+    if (newRows === oldRows && newCols === oldCols) return false;
+    const capacity = newRows * newCols;
+    for (const [pageName, btns] of Object.entries(state.config.pages)) {
+      if (btns.length > capacity) {
+        throw new Error(
+          "Page '" + pageName + "' has " + btns.length + " tiles, which won't fit in " +
+          newRows + "×" + newCols + " (" + capacity + " slots). Clear or move tiles first."
+        );
+      }
+    }
+    for (const btns of Object.values(state.config.pages)) {
+      const occupied = new Set();
+      const overflow = [];
+      for (const b of btns) {
+        if (b.row < newRows && b.col < newCols) {
+          occupied.add(b.row + ":" + b.col);
+        } else {
+          overflow.push(b);
+        }
+      }
+      for (const b of overflow) {
+        let placed = false;
+        for (let r = 0; r < newRows && !placed; r++) {
+          for (let c = 0; c < newCols && !placed; c++) {
+            const k = r + ":" + c;
+            if (!occupied.has(k)) {
+              b.row = r;
+              b.col = c;
+              occupied.add(k);
+              placed = true;
+            }
+          }
+        }
+      }
+    }
+    state.config.grid.rows = newRows;
+    state.config.grid.columns = newCols;
+    if (state.selected.row >= newRows) state.selected.row = newRows - 1;
+    if (state.selected.col >= newCols) state.selected.col = newCols - 1;
+    return true;
+  }
+
   function renderInspector() {
+    stopHotkeyRecording();
     const { row, col } = state.selected;
     const btn = findButton(row, col);
     els.slotHeading.textContent = "Row " + (row + 1) + " · Col " + (col + 1);
@@ -617,14 +937,27 @@
     els.panelApp.classList.toggle("hidden", activeType !== "open_app");
     els.panelUrl.classList.toggle("hidden", activeType !== "open_url");
     els.panelMedia.classList.toggle("hidden", activeType !== "media");
+    els.panelHotkey.classList.toggle("hidden", activeType !== "hotkey");
+    els.panelSnippet.classList.toggle("hidden", activeType !== "snippet");
+    els.panelShortcut.classList.toggle("hidden", activeType !== "shortcut");
+    els.panelMulti.classList.toggle("hidden", activeType !== "multi");
     els.panelPage.classList.toggle("hidden", activeType !== "page");
-    els.panelSymbol.classList.toggle("hidden", activeType === "open_app");
+    els.panelCustomIcon.classList.toggle("hidden", !btn);
+    els.panelSymbol.classList.toggle("hidden", activeType === "open_app" || Boolean(btn && btn.customIcon));
 
     els.labelInput.value = btn ? (btn.label || "") : "";
     const color = btn ? (btn.color || "#2B2D42") : "#1A73E8";
     els.colorPicker.value = color;
     els.colorHexValue.textContent = color.toUpperCase();
     renderSwatches(color);
+
+    if (btn && btn.customIcon) {
+      els.customIconName.textContent = btn.customIcon;
+      els.btnClearCustomIcon.classList.remove("hidden");
+    } else {
+      els.customIconName.textContent = "Using default icon";
+      els.btnClearCustomIcon.classList.add("hidden");
+    }
 
     if (activeType === "open_app") {
       renderAppPicker(btn && btn.action.type === "open_app" ? btn.action.app : "");
@@ -634,6 +967,19 @@
     } else if (activeType === "media") {
       renderMediaPicker(btn && btn.action.type === "media" ? btn.action.cmd : "");
       renderSymbolGrid(btn ? btn.symbol : "playpause.fill");
+    } else if (activeType === "hotkey") {
+      els.hotkeyDisplay.textContent = btn && btn.action.type === "hotkey" ? formatHotkey(btn.action) : "⌘ ⇧ M";
+      renderSymbolGrid(btn ? btn.symbol : "keyboard");
+    } else if (activeType === "snippet") {
+      els.snippetInput.value = btn && btn.action.type === "snippet" ? (btn.action.text || "") : "";
+      els.snippetPressEnter.checked = Boolean(btn && btn.action.type === "snippet" && btn.action.pressEnter);
+      renderSymbolGrid(btn ? btn.symbol : "text.quote");
+    } else if (activeType === "shortcut") {
+      renderShortcutOptions(btn && btn.action.type === "shortcut" ? btn.action.name : "");
+      renderSymbolGrid(btn ? btn.symbol : "wand.and.stars");
+    } else if (activeType === "multi") {
+      renderMultiSteps(btn && btn.action.type === "multi" ? btn.action.steps : []);
+      renderSymbolGrid(btn ? btn.symbol : "square.stack.3d.up.fill");
     } else if (activeType === "page") {
       renderTargetPageOptions(btn && btn.action.type === "page" ? btn.action.page : "__pages__");
       renderSymbolGrid(btn ? btn.symbol : "square.grid.2x2.fill");
@@ -690,6 +1036,10 @@
     els.settingsAllowPrivateLan.checked = Boolean(s.allowPrivateLan);
     els.settingsPort.value = String(s.port || 8191);
     els.settingsOpenAtLogin.checked = Boolean(s.openAtLogin);
+    if (state.config && state.config.grid) {
+      const key = state.config.grid.rows + "x" + state.config.grid.columns;
+      els.settingsGridPreset.value = key;
+    }
     els.settingsBackdrop.classList.remove("hidden");
   }
 
@@ -727,6 +1077,23 @@
             delete existing.app;
             existing.symbol = "playpause.fill";
             existing.action = { type: "media", cmd: "play_pause" };
+          } else if (type === "hotkey") {
+            delete existing.app;
+            existing.symbol = "keyboard";
+            existing.action = { type: "hotkey", key: "m", modifiers: ["command", "shift"] };
+          } else if (type === "snippet") {
+            delete existing.app;
+            existing.symbol = "text.quote";
+            existing.action = { type: "snippet", text: "https://affinitysmartai.co.uk", pressEnter: false };
+          } else if (type === "shortcut") {
+            delete existing.app;
+            existing.symbol = "wand.and.stars";
+            existing.action = { type: "shortcut", name: state.shortcuts[0] || "" };
+          } else if (type === "multi") {
+            delete existing.app;
+            existing.symbol = "square.stack.3d.up.fill";
+            const firstApp = state.apps[0] || "Finder";
+            existing.action = { type: "multi", steps: [{ type: "open_app", app: firstApp }] };
           } else if (type === "page") {
             delete existing.app;
             existing.symbol = "square.grid.2x2.fill";
@@ -748,6 +1115,133 @@
       const btn = ensureButtonForSelected("open_url");
       btn.action = { type: "open_url", url: els.urlInput.value.trim() };
       setDirty(true);
+    });
+
+    els.hotkeyRecorderBtn.addEventListener("click", () => {
+      if (state.recordingHotkey) {
+        stopHotkeyRecording();
+        return;
+      }
+      state.recordingHotkey = true;
+      els.hotkeyRecorderBtn.classList.add("recording");
+      els.hotkeyRecorderHint.textContent = "Press key combo now...";
+    });
+
+    els.btnOpenAccessibility.addEventListener("click", () => api.openAccessibilitySettings());
+    els.btnOpenAccessibilitySnippet.addEventListener("click", () => api.openAccessibilitySettings());
+
+    els.snippetInput.addEventListener("input", () => {
+      const btn = ensureButtonForSelected("snippet");
+      btn.action = {
+        type: "snippet",
+        text: els.snippetInput.value,
+        pressEnter: els.snippetPressEnter.checked
+      };
+      setDirty(true);
+    });
+
+    els.snippetPressEnter.addEventListener("change", () => {
+      const btn = ensureButtonForSelected("snippet");
+      btn.action = {
+        type: "snippet",
+        text: els.snippetInput.value,
+        pressEnter: els.snippetPressEnter.checked
+      };
+      setDirty(true);
+    });
+
+    els.shortcutSelect.addEventListener("change", () => {
+      const name = els.shortcutSelect.value;
+      if (!name) return;
+      const btn = ensureButtonForSelected("shortcut");
+      delete btn.app;
+      btn.action = { type: "shortcut", name };
+      btn.label = name.slice(0, 14);
+      setDirty(true);
+      renderDeckGrid();
+      renderInspector();
+    });
+
+    els.btnRefreshShortcuts.addEventListener("click", async () => {
+      try {
+        const res = await api.getShortcuts();
+        state.shortcuts = res.shortcuts || [];
+        renderInspector();
+        showToast("Found " + state.shortcuts.length + " Apple Shortcut(s)");
+      } catch (_e) {
+        showToast("Could not refresh Shortcuts list", true);
+      }
+    });
+
+    els.multiStepType.addEventListener("change", renderMultiStepValueControl);
+
+    els.btnAddMultiStep.addEventListener("click", () => {
+      const btn = ensureButtonForSelected("multi");
+      if (btn.action.type !== "multi") {
+        btn.action = { type: "multi", steps: [] };
+      }
+      if (!Array.isArray(btn.action.steps)) btn.action.steps = [];
+      if (btn.action.steps.length >= 8) {
+        showToast("Maximum 8 steps per routine", true);
+        return;
+      }
+      const kind = els.multiStepType.value;
+      let step = null;
+      if (kind === "open_app") {
+        const appName = els.multiStepSelect.value;
+        if (!appName) return;
+        step = { type: "open_app", app: appName };
+      } else if (kind === "open_url") {
+        const url = els.multiStepText.value.trim();
+        if (!/^https?:\/\//i.test(url)) {
+          showToast("Enter a URL starting with https:// or http://", true);
+          return;
+        }
+        step = { type: "open_url", url };
+        els.multiStepText.value = "";
+      } else if (kind === "media") {
+        step = { type: "media", cmd: els.multiStepSelect.value };
+      } else if (kind === "shortcut") {
+        const sc = els.multiStepSelect.value;
+        if (!sc) {
+          showToast("No Apple Shortcuts available to add", true);
+          return;
+        }
+        step = { type: "shortcut", name: sc };
+      } else if (kind === "delay") {
+        step = { type: "delay", ms: Number.parseInt(els.multiStepSelect.value, 10) || 500 };
+      } else if (kind === "page") {
+        step = { type: "page", page: els.multiStepSelect.value };
+      }
+      if (!step) return;
+      btn.action.steps.push(step);
+      setDirty(true);
+      renderInspector();
+    });
+
+    els.btnPickCustomIcon.addEventListener("click", async () => {
+      const btn = findButton(state.selected.row, state.selected.col);
+      if (!btn) return;
+      try {
+        const res = await api.pickCustomIcon();
+        if (!res || res.canceled || !res.filename) return;
+        btn.customIcon = res.filename;
+        setDirty(true);
+        renderDeckGrid();
+        renderInspector();
+        showToast("Custom icon selected — press Cmd+S to render & sync");
+      } catch (err) {
+        showToast(err.message || "Could not load image", true);
+      }
+    });
+
+    els.btnClearCustomIcon.addEventListener("click", () => {
+      const btn = findButton(state.selected.row, state.selected.col);
+      if (!btn) return;
+      delete btn.customIcon;
+      setDirty(true);
+      renderDeckGrid();
+      renderInspector();
     });
 
     els.targetPageSelect.addEventListener("change", () => {
@@ -800,8 +1294,12 @@
 
     els.btnTestAction.addEventListener("click", async () => {
       try {
-        await api.testAction(state.currentPage, state.selected.row, state.selected.col);
-        showToast("Triggered action on your iMac");
+        const res = await api.testAction(state.currentPage, state.selected.row, state.selected.col);
+        if (res && res.warning) {
+          showToast(res.warning, true);
+        } else {
+          showToast("Triggered action on your iMac");
+        }
       } catch (err) {
         showToast(err.message || "Could not run action", true);
       }
@@ -841,16 +1339,23 @@
         showToast("Page '" + name + "' already exists", true);
         return;
       }
-      state.config.pages[name] = [
+      const rows = state.config.grid.rows;
+      const cols = state.config.grid.columns;
+      const lastCol = Math.max(0, cols - 1);
+      const lastRow = Math.max(0, rows - 1);
+      const initButtons = [
         {
-          row: 0, col: 4, label: "Home", color: "#0F766E", symbol: "house.fill",
+          row: 0, col: lastCol, label: "Home", color: "#0F766E", symbol: "house.fill",
           action: { type: "page", page: state.config.default_page }
-        },
-        {
-          row: 2, col: 4, label: "Pages", color: "#7C3AED", symbol: "square.grid.2x2.fill",
-          action: { type: "page", page: "__pages__" }
         }
       ];
+      if (lastRow > 0) {
+        initButtons.push({
+          row: lastRow, col: lastCol, label: "Pages", color: "#7C3AED", symbol: "square.grid.2x2.fill",
+          action: { type: "page", page: "__pages__" }
+        });
+      }
+      state.config.pages[name] = initButtons;
       state.currentPage = name;
       state.selected = { row: 0, col: 0 };
       els.newPageForm.classList.add("hidden");
@@ -903,7 +1408,13 @@
     els.btnSaveSettings.addEventListener("click", async () => {
       const ips = els.settingsAllowedIps.value.split(",").map((s) => s.trim()).filter(Boolean);
       const port = Number.parseInt(els.settingsPort.value, 10);
+      const presetVal = String(els.settingsGridPreset.value || "");
+      const gridMatch = /^(\d+)x(\d+)$/.exec(presetVal);
       try {
+        let gridChanged = false;
+        if (gridMatch) {
+          gridChanged = applyGridResize(Number(gridMatch[1]), Number(gridMatch[2]));
+        }
         await api.saveSettings({
           allowedIps: ips,
           allowPrivateLan: els.settingsAllowPrivateLan.checked,
@@ -911,13 +1422,45 @@
           openAtLogin: els.settingsOpenAtLogin.checked
         });
         closeSettingsModal();
-        showToast("Settings saved!");
+        if (gridChanged) {
+          await saveAndSync();
+          showToast("Settings saved & grid resized to " + state.config.grid.rows + "×" + state.config.grid.columns + "!");
+        } else {
+          showToast("Settings saved!");
+        }
       } catch (err) {
         showToast(err.message || "Invalid settings", true);
       }
     });
 
     window.addEventListener("keydown", (ev) => {
+      if (state.recordingHotkey) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (ev.key === "Escape" && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey) {
+          stopHotkeyRecording();
+          return;
+        }
+        if (["Meta", "Shift", "Alt", "Control"].includes(ev.key)) return;
+        const mappedKey = mapKeyboardEventToKey(ev);
+        if (!mappedKey) {
+          showToast("Unsupported key — try A–Z, 0–9, F1–F12, Space, Return, or Arrows", true);
+          return;
+        }
+        const mods = [];
+        if (ev.ctrlKey) mods.push("control");
+        if (ev.altKey) mods.push("option");
+        if (ev.shiftKey) mods.push("shift");
+        if (ev.metaKey) mods.push("command");
+        const btn = ensureButtonForSelected("hotkey");
+        delete btn.app;
+        btn.action = { type: "hotkey", key: mappedKey, modifiers: mods };
+        stopHotkeyRecording();
+        setDirty(true);
+        renderDeckGrid();
+        renderInspector();
+        return;
+      }
       if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "s") {
         ev.preventDefault();
         saveAndSync();
@@ -936,16 +1479,20 @@
     api.onStatus(applyStatus);
     if (api.onOpenAbout) api.onOpenAbout(openAboutModal);
     try {
-      const [cfgRes, appsRes, statusRes] = await Promise.all([
+      const [cfgRes, appsRes, shortcutsRes, statusRes] = await Promise.all([
         api.getConfig(),
         api.getApps(),
+        api.getShortcuts ? api.getShortcuts() : Promise.resolve({ shortcuts: [] }),
         api.getStatus()
       ]);
       state.config = cfgRes.config;
       state.previews = cfgRes.previews || {};
       state.mediaActions = cfgRes.mediaActions || [];
+      state.hotkeyPresets = cfgRes.hotkeyPresets || [];
       state.symbols = cfgRes.symbols || [];
       state.apps = appsRes.apps || [];
+      state.shortcuts = shortcutsRes.shortcuts || [];
+      renderHotkeyPresets();
       state.currentPage = state.config.default_page || Object.keys(state.config.pages)[0];
       setDirty(false);
       renderAll();

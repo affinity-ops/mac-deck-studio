@@ -18,8 +18,10 @@ Grab the ready-to-install macOS `.dmg` from **[GitHub Releases](https://github.c
 
 | Mac Architecture | Download |
 |---|---|
-| **Intel Mac (`x64`)** | [`Mac-Deck-Studio-1.1.0-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.1.0/Mac-Deck-Studio-1.1.0-x64.dmg) |
-| **Apple Silicon (`arm64` · M1 / M2 / M3 / M4)** | [`Mac-Deck-Studio-1.1.0-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.1.0/Mac-Deck-Studio-1.1.0-arm64.dmg) |
+| **Intel Mac (`x64` · macOS 11+)** | [`Mac-Deck-Studio-1.2.0-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.2.0/Mac-Deck-Studio-1.2.0-x64.dmg) |
+| **Apple Silicon (`arm64` · M1–M4 · macOS 11+)** | [`Mac-Deck-Studio-1.2.0-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.2.0/Mac-Deck-Studio-1.2.0-arm64.dmg) |
+
+See [CHANGELOG.md](CHANGELOG.md) for the full version history.
 
 ---
 
@@ -42,8 +44,10 @@ Macro Deck's official desktop builds ship for Apple Silicon (`aarch64`), leaving
 
 ### Key Features
 - **Works with the stock Macro Deck Client app** — no custom Android APK required.
-- **Automatic real macOS app icons** — scans `/Applications` and `/System/Applications` (including Adobe subfolders & Cryptex apps like Safari) and renders crisp 240×240 tiles via macOS AppKit (`NSWorkspace` + SF Symbols).
-- **Live Push & Cross-Page Drag-and-Drop Editor** — drag tiles to swap slots, drop onto any page tab to move across pages (or hover over a tab to spring-open that page and pick an exact slot), customize labels/colors/icons, and hit **`Cmd+S`** (`Save & Sync`) to push changes straight to your connected screen in under a second.
+- **Automatic real macOS app icons & custom images** — scans `/Applications` and `/System/Applications` (including Adobe subfolders & Cryptex apps like Safari), renders crisp 240×240 tiles via macOS AppKit (`NSWorkspace` + SF Symbols), and lets you upload custom `PNG` / `JPG` / `WebP` logos for any tile.
+- **Keyboard Shortcuts (Hotkeys) & Text Snippets** — click **Record Shortcut** to capture any Mac key combo (or choose presets like Mute Mic, Spotlight, Copy/Paste), and paste canned replies or email signatures while preserving your clipboard.
+- **Apple Shortcuts.app & Multi-Action Routines** — trigger any macOS Shortcut (including Apple HomeKit controls and Focus Modes) or chain up to 8 sequential actions (apps, websites, media, shortcuts, delays, page switches) on one button.
+- **Live Push, Cross-Page Drag-and-Drop & Adjustable Grid Sizes** — drag tiles to swap slots, drop onto any page tab to move across pages (or hover over a tab to spring-open that page and pick an exact slot), resize the grid (`2×4` up to `4×6` for phones, Echo Show 5, or iPads), and hit **`Cmd+S`** (`Save & Sync`) to push changes straight to your screen in under a second.
 - **Automatic "All Pages" Menu** — tap the bottom-right **`Pages`** tile (or **long-press any tile**) on your Echo Show / tablet to see a live auto-generated directory of every page you've created.
 - **Built-in macOS Media & System Controls** — smart Spotify / Apple Music Play/Pause, Next, Previous, Volume ±, Mute toggle, Mission Control, Screenshot tool, and Sleep Display.
 - **Native macOS Menu Bar App** — closing the Studio window keeps the bridge running quietly in your top menu bar so your deck stays connected 24/7, with an optional **Start at Login** toggle.

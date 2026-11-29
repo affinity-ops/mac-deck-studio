@@ -1,7 +1,7 @@
 "use strict";
 
 const crypto = require("crypto");
-const { execFile } = require("child_process");
+const { execFile, spawn } = require("child_process");
 const fs = require("fs");
 const http = require("http");
 const os = require("os");
@@ -11,11 +11,47 @@ const { URL } = require("url");
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MAX_WS_PAYLOAD_BYTES = 65536;
 const PAGES_MENU_ID = "__pages__";
+const MAX_CUSTOM_ICON_BYTES = 5 * 1024 * 1024;
 
 const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 const PAGE_NAME_RE = /^[a-zA-Z0-9_-]{1,32}$/;
 const SYMBOL_NAME_RE = /^[a-zA-Z0-9._-]{1,64}$/;
+const CUSTOM_ICON_RE = /^icon_[0-9a-f]{16}\.(png|jpe?g|webp|gif)$/i;
 const IPV4_RE = /^(?:\d{1,3}\.){3}\d{1,3}$/;
+
+// Hardcoded macOS virtual key codes (HIToolbox/Events.h) — zero user strings reach AppleScript.
+const MAC_KEY_CODES = {
+  a: 0, s: 1, d: 2, f: 3, h: 4, g: 5, z: 6, x: 7, c: 8, v: 9, b: 11,
+  q: 12, w: 13, e: 14, r: 15, y: 16, t: 17,
+  "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24,
+  "9": 25, "7": 26, "-": 27, "8": 28, "0": 29, "]": 30, o: 31,
+  u: 32, "[": 33, i: 34, p: 35, return: 36, l: 37, j: 38, "'": 39,
+  k: 40, ";": 41, "\\": 42, ",": 43, "/": 44, n: 45, m: 46, ".": 47,
+  tab: 48, space: 49, "`": 50, delete: 51, escape: 53,
+  f1: 122, f2: 120, f3: 99, f4: 118, f5: 96, f6: 97,
+  f7: 98, f8: 100, f9: 101, f10: 109, f11: 103, f12: 111,
+  home: 115, pageup: 116, end: 119, pagedown: 121,
+  left: 123, right: 124, down: 125, up: 126
+};
+
+const MAC_MODIFIERS = {
+  command: "command down",
+  shift: "shift down",
+  option: "option down",
+  control: "control down"
+};
+
+const HOTKEY_PRESETS = [
+  { label: "Mute Mic", key: "m", modifiers: ["command", "shift"], color: "#B91C1C", symbol: "mic.slash.fill" },
+  { label: "Copy", key: "c", modifiers: ["command"], color: "#1A73E8", symbol: "doc.on.doc.fill" },
+  { label: "Paste", key: "v", modifiers: ["command"], color: "#0F766E", symbol: "doc.on.clipboard.fill" },
+  { label: "Undo", key: "z", modifiers: ["command"], color: "#334155", symbol: "arrow.uturn.backward" },
+  { label: "Spotlight", key: "space", modifiers: ["command"], color: "#0A84FF", symbol: "magnifyingglass" },
+  { label: "Close Tab", key: "w", modifiers: ["command"], color: "#475569", symbol: "xmark.circle.fill" },
+  { label: "New Tab", key: "t", modifiers: ["command"], color: "#2563EB", symbol: "plus.square.fill" },
+  { label: "Area Shot", key: "4", modifiers: ["command", "shift"], color: "#0284C7", symbol: "camera.fill" },
+  { label: "Lock Mac", key: "q", modifiers: ["command", "control"], color: "#1E293B", symbol: "lock.fill" }
+];
 
 const PAGE_MENU_COLORS = [
   "#0F766E", "#7C3AED", "#4F46E5", "#0A84FF",
@@ -56,8 +92,10 @@ const CURATED_SYMBOLS = [
   "paintbrush.fill", "camera.fill", "house.fill", "square.grid.2x2.fill",
   "folder.fill", "sparkles", "bolt.fill", "playpause.fill",
   "backward.fill", "forward.fill", "speaker.wave.3.fill", "speaker.wave.1.fill",
-  "speaker.slash.fill", "rectangle.3.group.fill", "moon.fill", "lock.fill",
-  "gearshape.fill"
+  "speaker.slash.fill", "mic.slash.fill", "rectangle.3.group.fill", "moon.fill",
+  "lock.fill", "gearshape.fill", "keyboard", "command",
+  "text.quote", "wand.and.stars", "square.stack.3d.up.fill", "magnifyingglass",
+  "doc.on.doc.fill", "doc.on.clipboard.fill", "arrow.uturn.backward"
 ];
 
 // Strictly hardcoded macOS commands; no user input ever reaches a shell.
@@ -284,7 +322,127 @@ function validateHttpUrl(rawUrl) {
   return null;
 }
 
-function validateAndNormalizeConfig(raw) {
+function listMacShortcuts() {
+  return new Promise((resolve) => {
+    execFile("/usr/bin/shortcuts", ["list"], { timeout: 5000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
+      if (err || !stdout) {
+        resolve([]);
+        return;
+      }
+      const names = stdout
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0 && line.length <= 128 && !/[\x00-\x1f\x7f]/.test(line));
+      const unique = Array.from(new Set(names)).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+      resolve(unique);
+    });
+  });
+}
+
+function resolveCustomIconPath(customIconsDir, filename) {
+  if (!customIconsDir || typeof filename !== "string") return null;
+  const trimmed = filename.trim();
+  if (!CUSTOM_ICON_RE.test(trimmed)) return null;
+  try {
+    const rootReal = fs.realpathSync(customIconsDir);
+    const full = path.join(rootReal, trimmed);
+    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) return null;
+    const real = fs.realpathSync(full);
+    if (!real.startsWith(rootReal.replace(/\/+$/, "") + path.sep)) return null;
+    return real;
+  } catch (_e) {
+    return null;
+  }
+}
+
+function validateAction(act, validPageNames, allowMulti = true) {
+  if (!act || typeof act !== "object") throw new Error("Button missing action");
+  const type = String(act.type || "");
+
+  if (type === "open_app") {
+    const appName = String(act.app || "").trim();
+    if (!resolveAppPath(appName)) throw new Error("App not found in /Applications: " + appName);
+    return { type: "open_app", app: appName };
+  }
+  if (type === "open_url") {
+    const safeUrl = validateHttpUrl(String(act.url || ""));
+    if (!safeUrl) throw new Error("Website URL must start with https:// or http://");
+    return { type: "open_url", url: safeUrl };
+  }
+  if (type === "media") {
+    const cmd = String(act.cmd || "").trim();
+    if (!Object.prototype.hasOwnProperty.call(MEDIA_COMMANDS, cmd)) {
+      throw new Error("Unsupported media command: " + cmd);
+    }
+    return { type: "media", cmd };
+  }
+  if (type === "hotkey") {
+    const key = String(act.key || "").trim().toLowerCase();
+    if (!Object.prototype.hasOwnProperty.call(MAC_KEY_CODES, key)) {
+      throw new Error("Unsupported hotkey: " + key);
+    }
+    const rawMods = Array.isArray(act.modifiers) ? act.modifiers : [];
+    const mods = [];
+    for (const m of rawMods) {
+      const clean = String(m || "").trim().toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(MAC_MODIFIERS, clean) && !mods.includes(clean)) {
+        mods.push(clean);
+      }
+    }
+    return { type: "hotkey", key, modifiers: mods };
+  }
+  if (type === "snippet") {
+    const rawText = typeof act.text === "string" ? act.text.replace(/\0/g, "") : "";
+    if (!rawText.length || rawText.length > 4000) {
+      throw new Error("Snippet text must be 1 to 4000 characters");
+    }
+    return { type: "snippet", text: rawText, pressEnter: Boolean(act.pressEnter) };
+  }
+  if (type === "shortcut") {
+    const name = String(act.name || "").trim();
+    if (!name || name.length > 128 || /[\x00-\x1f\x7f]/.test(name)) {
+      throw new Error("Invalid macOS Shortcut name");
+    }
+    return { type: "shortcut", name };
+  }
+  if (type === "page") {
+    const target = String(act.page || "").trim();
+    if (target !== PAGES_MENU_ID && !validPageNames.has(target)) {
+      throw new Error("Target page does not exist: " + target);
+    }
+    return { type: "page", page: target };
+  }
+  if (type === "delay" && !allowMulti) {
+    const ms = Number.parseInt(act.ms, 10);
+    if (!(ms >= 100 && ms <= 5000)) {
+      throw new Error("Delay must be between 100ms and 5000ms");
+    }
+    return { type: "delay", ms };
+  }
+  if (type === "multi" && allowMulti) {
+    if (!Array.isArray(act.steps) || act.steps.length < 1 || act.steps.length > 8) {
+      throw new Error("Multi-Action routine must have 1 to 8 steps");
+    }
+    const cleanSteps = act.steps.map((step) => validateAction(step, validPageNames, false));
+    return { type: "multi", steps: cleanSteps };
+  }
+  throw new Error("Unsupported action type: " + type);
+}
+
+function defaultSymbolForAction(action) {
+  switch (action.type) {
+    case "open_url": return "globe";
+    case "media": return "bolt.fill";
+    case "hotkey": return "keyboard";
+    case "snippet": return "text.quote";
+    case "shortcut": return "wand.and.stars";
+    case "multi": return "square.stack.3d.up.fill";
+    case "page": return action.page === PAGES_MENU_ID ? "square.grid.2x2.fill" : "folder.fill";
+    default: return "sparkles";
+  }
+}
+
+function validateAndNormalizeConfig(raw, customIconsDir = null) {
   if (!raw || typeof raw !== "object") throw new Error("Config must be a JSON object");
   const g = raw.grid;
   if (!g || typeof g !== "object") throw new Error("Missing grid object");
@@ -337,42 +495,24 @@ function validateAndNormalizeConfig(raw) {
       const color = String(btn.color || "#2B2D42").trim();
       if (!HEX_COLOR_RE.test(color)) throw new Error("Invalid hex color: " + color);
 
-      const act = btn.action;
-      if (!act || typeof act !== "object") throw new Error("Button missing action");
-      const type = String(act.type || "");
-      const cleanBtn = { row: r, col: c, label, color };
+      const cleanAction = validateAction(btn.action, validPageNames, true);
+      const cleanBtn = { row: r, col: c, label, color, action: cleanAction };
 
-      if (type === "open_app") {
-        const appName = String(act.app || "").trim();
-        if (!resolveAppPath(appName)) throw new Error("App not found in /Applications: " + appName);
-        cleanBtn.app = appName;
-        cleanBtn.action = { type: "open_app", app: appName };
-      } else if (type === "open_url") {
-        const safeUrl = validateHttpUrl(String(act.url || ""));
-        if (!safeUrl) throw new Error("Website URL must start with https:// or http://");
-        const sym = String(btn.symbol || "globe").trim();
-        cleanBtn.symbol = SYMBOL_NAME_RE.test(sym) ? sym : "globe";
-        cleanBtn.action = { type: "open_url", url: safeUrl };
-      } else if (type === "media") {
-        const cmd = String(act.cmd || "").trim();
-        if (!Object.prototype.hasOwnProperty.call(MEDIA_COMMANDS, cmd)) {
-          throw new Error("Unsupported media command: " + cmd);
-        }
-        const sym = String(btn.symbol || "bolt.fill").trim();
-        cleanBtn.symbol = SYMBOL_NAME_RE.test(sym) ? sym : "bolt.fill";
-        cleanBtn.action = { type: "media", cmd };
-      } else if (type === "page") {
-        const target = String(act.page || "").trim();
-        if (target !== PAGES_MENU_ID && !validPageNames.has(target)) {
-          throw new Error("Target page does not exist: " + target);
-        }
-        const defaultSym = target === PAGES_MENU_ID ? "square.grid.2x2.fill" : "folder.fill";
-        const sym = String(btn.symbol || defaultSym).trim();
-        cleanBtn.symbol = SYMBOL_NAME_RE.test(sym) ? sym : defaultSym;
-        cleanBtn.action = { type: "page", page: target };
+      if (cleanAction.type === "open_app") {
+        cleanBtn.app = cleanAction.app;
       } else {
-        throw new Error("Unsupported action type: " + type);
+        const defSym = defaultSymbolForAction(cleanAction);
+        const sym = String(btn.symbol || defSym).trim();
+        cleanBtn.symbol = SYMBOL_NAME_RE.test(sym) ? sym : defSym;
       }
+
+      if (typeof btn.customIcon === "string" && btn.customIcon.trim()) {
+        const iconName = btn.customIcon.trim();
+        if (CUSTOM_ICON_RE.test(iconName) && (!customIconsDir || resolveCustomIconPath(customIconsDir, iconName))) {
+          cleanBtn.customIcon = iconName;
+        }
+      }
+
       cleanButtons.push(cleanBtn);
     }
     pages[pageName] = cleanButtons;
@@ -386,22 +526,26 @@ function validateAndNormalizeConfig(raw) {
 }
 
 class TileCache {
-  constructor(cacheDir, renderScriptPath) {
+  constructor(cacheDir, renderScriptPath, customIconsDir = null) {
     this.cacheDir = cacheDir;
     this.renderScriptPath = renderScriptPath;
+    this.customIconsDir = customIconsDir;
     fs.mkdirSync(this.cacheDir, { recursive: true });
     this.b64Cache = new Map();
   }
 
   static tileKey(btn) {
-    const payload = JSON.stringify({
+    const payloadObj = {
       v: 1,
       label: String(btn.label || ""),
       color: String(btn.color || "#2B2D42"),
       app: btn.app || null,
       symbol: btn.symbol || null
-    });
-    return crypto.createHash("sha256").update(payload).digest("hex").slice(0, 24);
+    };
+    if (btn.customIcon) {
+      payloadObj.customIcon = btn.customIcon;
+    }
+    return crypto.createHash("sha256").update(JSON.stringify(payloadObj)).digest("hex").slice(0, 24);
   }
 
   async ensureTiles(allPages) {
@@ -413,12 +557,16 @@ class TileCache {
         const outPath = path.join(this.cacheDir, key + ".jpg");
         if (!seen.has(key) && !fs.existsSync(outPath)) {
           seen.add(key);
+          const customIconPath = btn.customIcon
+            ? resolveCustomIconPath(this.customIconsDir, btn.customIcon)
+            : null;
           manifest.push({
             key,
             label: String(btn.label || ""),
             color: String(btn.color || "#2B2D42"),
             app: btn.app || null,
             symbol: btn.symbol || null,
+            customIconPath,
             outPath
           });
         }
@@ -500,13 +648,15 @@ class MacroDeckBridgeServer {
     this.onChange = options.onChange || (() => {});
 
     fs.mkdirSync(this.dataDir, { recursive: true });
+    this.customIconsDir = path.join(this.dataDir, "custom_icons");
+    fs.mkdirSync(this.customIconsDir, { recursive: true });
     this.configPath = path.join(this.dataDir, "deck_config.json");
     this.settingsPath = path.join(this.dataDir, "settings.json");
     this.tokenPath = path.join(this.dataDir, ".bridge_token");
     this.pairedPath = path.join(this.dataDir, ".paired_clients.json");
 
     this.machineName = (os.hostname() || "Mac-Deck-Studio").split(".")[0];
-    this.tileCache = new TileCache(path.join(this.dataDir, ".tile_cache"), this.renderScriptPath);
+    this.tileCache = new TileCache(path.join(this.dataDir, ".tile_cache"), this.renderScriptPath, this.customIconsDir);
     this.token = this._loadOrCreateToken();
     this.pairedClients = this._loadPairedClients();
     this.settings = this._loadSettings(options.initialAllowedIp || "192.168.0.129");
@@ -624,8 +774,28 @@ class MacroDeckBridgeServer {
     await this.tileCache.ensureTiles(allPages);
   }
 
+  importCustomIcon(sourcePath) {
+    if (typeof sourcePath !== "string" || !sourcePath.trim()) {
+      throw new Error("Invalid image path");
+    }
+    const resolved = fs.realpathSync(sourcePath);
+    const st = fs.statSync(resolved);
+    if (!st.isFile()) throw new Error("Selected path is not a file");
+    if (st.size <= 0 || st.size > MAX_CUSTOM_ICON_BYTES) {
+      throw new Error("Image must be under 5 MB");
+    }
+    const ext = path.extname(resolved).toLowerCase();
+    if (![".png", ".jpg", ".jpeg", ".webp", ".gif"].includes(ext)) {
+      throw new Error("Supported formats: PNG, JPG, WebP, GIF");
+    }
+    const filename = "icon_" + crypto.randomBytes(8).toString("hex") + ext;
+    const dest = path.join(this.customIconsDir, filename);
+    fs.copyFileSync(resolved, dest);
+    return filename;
+  }
+
   async saveConfig(newConfig, activePage) {
-    const validated = validateAndNormalizeConfig(newConfig);
+    const validated = validateAndNormalizeConfig(newConfig, this.customIconsDir);
     const tmpPath = this.configPath + ".tmp";
     fs.writeFileSync(tmpPath, JSON.stringify(validated, null, 2) + "\n", "utf8");
     fs.renameSync(tmpPath, this.configPath);
@@ -682,6 +852,7 @@ class MacroDeckBridgeServer {
       config: this.config,
       previews,
       mediaActions: MEDIA_ACTIONS_META,
+      hotkeyPresets: HOTKEY_PRESETS,
       symbols: CURATED_SYMBOLS
     };
   }
@@ -758,45 +929,181 @@ class MacroDeckBridgeServer {
     return list.find((b) => b.row === row && b.col === col) || null;
   }
 
-  executeAction(btn, currentPage) {
-    const action = btn.action || {};
+  _execKeyCode(keyCode, modList) {
+    return new Promise((resolve) => {
+      const safeCode = Number.parseInt(keyCode, 10);
+      if (!Number.isFinite(safeCode) || safeCode < 0 || safeCode > 127) {
+        resolve({ ok: false, warning: "Invalid key code" });
+        return;
+      }
+      const modClause = modList.length > 0 ? ` using {${modList.join(", ")}}` : "";
+      const script = `tell application "System Events" to key code ${safeCode}${modClause}`;
+      execFile("/usr/bin/osascript", ["-e", script], { timeout: 5000 }, (err, _stdout, stderr) => {
+        if (err) {
+          const msg = String(stderr || err.message || "");
+          if (/1002|not allowed to send keystrokes|assistive access/i.test(msg)) {
+            resolve({
+              ok: false,
+              warning: "Grant Accessibility permission to Mac Deck Studio in System Settings -> Privacy & Security -> Accessibility"
+            });
+            return;
+          }
+          resolve({ ok: false, warning: "Could not send shortcut" });
+          return;
+        }
+        resolve({ ok: true });
+      });
+    });
+  }
+
+  _readClipboardText() {
+    return new Promise((resolve) => {
+      execFile("/usr/bin/pbpaste", [], { timeout: 2000, maxBuffer: 65536 }, (err, stdout) => {
+        resolve(err ? null : stdout);
+      });
+    });
+  }
+
+  _writeClipboardText(text) {
+    return new Promise((resolve) => {
+      const child = spawn("/usr/bin/pbcopy", [], { stdio: ["pipe", "ignore", "ignore"] });
+      child.on("error", () => resolve(false));
+      child.on("close", (code) => resolve(code === 0));
+      child.stdin.end(String(text || ""), "utf8");
+    });
+  }
+
+  async _execHotkey(action) {
+    const key = String(action.key || "").toLowerCase();
+    const keyCode = MAC_KEY_CODES[key];
+    if (keyCode === undefined) return { ok: false, warning: "Unsupported key" };
+    const mods = [];
+    for (const m of Array.isArray(action.modifiers) ? action.modifiers : []) {
+      const mapped = MAC_MODIFIERS[String(m || "").toLowerCase()];
+      if (mapped && !mods.includes(mapped)) mods.push(mapped);
+    }
+    return this._execKeyCode(keyCode, mods);
+  }
+
+  async _execSnippet(action) {
+    const text = typeof action.text === "string" ? action.text.replace(/\0/g, "").slice(0, 4000) : "";
+    if (!text) return { ok: false };
+    const prevClip = await this._readClipboardText();
+    const copied = await this._writeClipboardText(text);
+    if (!copied) return { ok: false, warning: "Could not write snippet to clipboard" };
+    const pasteRes = await this._execKeyCode(MAC_KEY_CODES.v, [MAC_MODIFIERS.command]);
+    if (pasteRes.ok && action.pressEnter) {
+      await new Promise((r) => setTimeout(r, 80));
+      await this._execKeyCode(MAC_KEY_CODES.return, []);
+    }
+    if (prevClip !== null) {
+      setTimeout(() => {
+        this._writeClipboardText(prevClip);
+      }, 350);
+    }
+    return pasteRes;
+  }
+
+  async _execShortcut(action) {
+    const name = String(action.name || "").trim();
+    if (!name || name.length > 128 || /[\x00-\x1f\x7f]/.test(name)) {
+      return { ok: false, warning: "Invalid Shortcut name" };
+    }
+    const available = await listMacShortcuts();
+    if (!available.includes(name)) {
+      return { ok: false, warning: `Shortcut '${name}' not found in Shortcuts.app` };
+    }
+    execFile("/usr/bin/shortcuts", ["run", name], () => {});
+    return { ok: true };
+  }
+
+  async _execSingleAction(action, currentPage) {
+    if (!action || typeof action !== "object") return { nextPage: currentPage, warning: null };
+
     if (action.type === "page") {
       const target = String(action.page || "");
       if (target === PAGES_MENU_ID || this.config.pages[target]) {
         this.lastEvent = target === PAGES_MENU_ID ? "Opened All Pages" : `Switched page -> ${target}`;
         this.onChange();
-        return target;
+        return { nextPage: target, warning: null };
       }
-      return currentPage;
+      return { nextPage: currentPage, warning: null };
     }
 
     if (action.type === "open_app") {
       const resolved = resolveAppPath(action.app);
-      if (!resolved) return currentPage;
+      if (!resolved) return { nextPage: currentPage, warning: null };
       this.lastEvent = `Opened ${path.basename(resolved, ".app")}`;
       execFile("/usr/bin/open", ["-a", resolved], () => {});
       this.onChange();
-      return currentPage;
+      return { nextPage: currentPage, warning: null };
     }
 
     if (action.type === "open_url") {
       const safeUrl = validateHttpUrl(action.url);
-      if (!safeUrl) return currentPage;
+      if (!safeUrl) return { nextPage: currentPage, warning: null };
       this.lastEvent = `Opened ${new URL(safeUrl).hostname}`;
       execFile("/usr/bin/open", [safeUrl], () => {});
       this.onChange();
-      return currentPage;
+      return { nextPage: currentPage, warning: null };
     }
 
     if (action.type === "media") {
       const entry = MEDIA_COMMANDS[action.cmd];
-      if (!entry) return currentPage;
+      if (!entry) return { nextPage: currentPage, warning: null };
       this.lastEvent = `Triggered ${action.cmd}`;
       execFile(entry[0], entry[1], () => {});
       this.onChange();
-      return currentPage;
+      return { nextPage: currentPage, warning: null };
     }
-    return currentPage;
+
+    if (action.type === "hotkey") {
+      const res = await this._execHotkey(action);
+      this.lastEvent = res.ok ? `Sent hotkey ${[...(action.modifiers || []), action.key].join("+")}` : (res.warning || "Hotkey failed");
+      this.onChange();
+      return { nextPage: currentPage, warning: res.ok ? null : res.warning };
+    }
+
+    if (action.type === "snippet") {
+      const res = await this._execSnippet(action);
+      this.lastEvent = res.ok ? "Pasted text snippet" : (res.warning || "Snippet failed");
+      this.onChange();
+      return { nextPage: currentPage, warning: res.ok ? null : res.warning };
+    }
+
+    if (action.type === "shortcut") {
+      const res = await this._execShortcut(action);
+      this.lastEvent = res.ok ? `Ran Shortcut: ${action.name}` : (res.warning || "Shortcut failed");
+      this.onChange();
+      return { nextPage: currentPage, warning: res.ok ? null : res.warning };
+    }
+
+    if (action.type === "delay") {
+      const ms = Math.min(5000, Math.max(100, Number.parseInt(action.ms, 10) || 400));
+      await new Promise((r) => setTimeout(r, ms));
+      return { nextPage: currentPage, warning: null };
+    }
+
+    return { nextPage: currentPage, warning: null };
+  }
+
+  async executeAction(btn, currentPage) {
+    const action = btn.action || {};
+    if (action.type === "multi" && Array.isArray(action.steps)) {
+      let nextPage = currentPage;
+      let warning = null;
+      const steps = action.steps.slice(0, 8);
+      for (const step of steps) {
+        if (!step || step.type === "multi") continue;
+        const res = await this._execSingleAction(step, nextPage);
+        nextPage = res.nextPage;
+        if (res.warning && !warning) warning = res.warning;
+      }
+      this.lastEvent = warning || `Ran routine: ${btn.label || "Multi-Action"}`;
+      this.onChange();
+      return { nextPage, warning };
+    }
+    return this._execSingleAction(action, currentPage);
   }
 
   _normalizeIp(rawIp) {
@@ -992,11 +1299,13 @@ class MacroDeckBridgeServer {
           if (parts.length === 2 && /^\d+$/.test(parts[0]) && /^\d+$/.test(parts[1])) {
             const btn = this.findButton(client.currentPage, Number(parts[0]), Number(parts[1]));
             if (btn) {
-              const nextPage = this.executeAction(btn, client.currentPage);
-              if (nextPage !== client.currentPage) {
-                client.currentPage = nextPage;
-                this._sendWsJson(socket, this._buildButtonsMessage(client.currentPage));
-              }
+              const prevPage = client.currentPage;
+              this.executeAction(btn, prevPage).then(({ nextPage }) => {
+                if (nextPage && nextPage !== client.currentPage) {
+                  client.currentPage = nextPage;
+                  this._sendWsJson(socket, this._buildButtonsMessage(client.currentPage));
+                }
+              }).catch(() => {});
             }
           }
         } else if (method === "BUTTON_LONG_PRESS") {
@@ -1061,8 +1370,11 @@ class MacroDeckBridgeServer {
 module.exports = {
   MacroDeckBridgeServer,
   PAGES_MENU_ID,
+  MAC_KEY_CODES,
+  HOTKEY_PRESETS,
   getLocalLanIp,
   listInstalledApps,
+  listMacShortcuts,
   resolveAppPath,
   validateAndNormalizeConfig,
   validateHttpUrl

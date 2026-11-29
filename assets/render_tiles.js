@@ -68,8 +68,17 @@ function renderTile(req) {
 
     var iconImg = null;
     var isSymbol = false;
+    var isCustomIcon = false;
 
-    if (req.app) {
+    if (req.customIconPath) {
+        var customLoaded = $.NSImage.alloc.initWithContentsOfFile(String(req.customIconPath));
+        if (customLoaded && !customLoaded.isNil()) {
+            iconImg = customLoaded;
+            isCustomIcon = true;
+        }
+    }
+
+    if ((!iconImg || iconImg.isNil()) && req.app) {
         var appPath = resolveAppBundle(req.app);
         if (appPath) {
             iconImg = $.NSWorkspace.sharedWorkspace.iconForFile(appPath);
@@ -102,6 +111,18 @@ function renderTile(req) {
             var drawH = sz.height * scale;
             var drawRect = $.NSMakeRect((width - drawW) / 2.0, 86.0 + (maxDim - drawH) / 2.0, drawW, drawH);
             tinted.drawInRectFromRectOperationFraction(drawRect, $.NSZeroRect, $.NSCompositingOperationSourceOver, 0.98);
+        } else if (isCustomIcon) {
+            var csz = iconImg.size;
+            var boxSize = 124.0;
+            var cScale = Math.min(boxSize / Math.max(csz.width, 1.0), boxSize / Math.max(csz.height, 1.0));
+            var cW = csz.width * cScale;
+            var cH = csz.height * cScale;
+            var cRect = $.NSMakeRect((width - cW) / 2.0, 78.0 + (boxSize - cH) / 2.0, cW, cH);
+            $.NSGraphicsContext.saveGraphicsState;
+            var clipPath = $.NSBezierPath.bezierPathWithRoundedRectXRadiusYRadius(cRect, 20.0, 20.0);
+            clipPath.addClip;
+            iconImg.drawInRectFromRectOperationFraction(cRect, $.NSZeroRect, $.NSCompositingOperationSourceOver, 1.0);
+            $.NSGraphicsContext.restoreGraphicsState;
         } else {
             var iconSize = 122.0;
             var appRect = $.NSMakeRect((width - iconSize) / 2.0, 78.0, iconSize, iconSize);

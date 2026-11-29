@@ -1,8 +1,8 @@
 "use strict";
 
 const path = require("path");
-const { app, BrowserWindow, ipcMain, Menu, nativeImage, session, shell, Tray } = require("electron");
-const { MacroDeckBridgeServer, listInstalledApps, PAGES_MENU_ID } = require("./bridge-server");
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, session, shell, Tray } = require("electron");
+const { MacroDeckBridgeServer, listInstalledApps, listMacShortcuts, PAGES_MENU_ID } = require("./bridge-server");
 
 const ASAI_WEBSITE_URL = "https://affinitysmartai.co.uk";
 
@@ -165,6 +165,27 @@ function registerIpc() {
 
   ipcMain.handle("studio:getApps", async () => ({ apps: listInstalledApps() }));
 
+  ipcMain.handle("studio:getShortcuts", async () => ({ shortcuts: await listMacShortcuts() }));
+
+  ipcMain.handle("studio:pickCustomIcon", async () => {
+    const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+    const res = await dialog.showOpenDialog(win, {
+      title: "Choose Custom Tile Icon",
+      properties: ["openFile"],
+      filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }]
+    });
+    if (res.canceled || !res.filePaths || !res.filePaths.length) {
+      return { canceled: true };
+    }
+    const filename = bridge.importCustomIcon(res.filePaths[0]);
+    return { canceled: false, filename };
+  });
+
+  ipcMain.handle("studio:openAccessibilitySettings", async () => {
+    await shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
+    return { ok: true };
+  });
+
   ipcMain.handle("studio:getStatus", async () => ({
     ...bridge.getStatus(),
     openAtLogin: Boolean(app.getLoginItemSettings().openAtLogin)
@@ -182,11 +203,11 @@ function registerIpc() {
   ipcMain.handle("studio:testAction", async (_event, { page, row, col }) => {
     const btn = bridge.findButton(page, Number(row), Number(col));
     if (!btn) throw new Error("Slot is empty");
-    const nextPage = bridge.executeAction(btn, page);
-    if (nextPage !== page) {
+    const { nextPage, warning } = await bridge.executeAction(btn, page);
+    if (nextPage && nextPage !== page) {
       bridge.broadcastDeckUpdate(nextPage);
     }
-    return { ok: true, nextPage };
+    return { ok: true, nextPage, warning: warning || null };
   });
 
   ipcMain.handle("studio:getSettings", async () => ({
