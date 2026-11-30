@@ -5,6 +5,21 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.4.1] — 2026-11-30
+
+### Added
+- **Effortless Tile Removal & Undo:**
+  - Hover **`×`** remove badge in the top-right corner of every tile on the deck.
+  - **Drag-to-Trash dropzone** that appears automatically whenever you drag a tile.
+  - **`Delete` / `Backspace`** keyboard shortcut to remove the selected tile.
+  - **Right-click context menu** on any tile with **Duplicate Tile** and **Remove Tile**.
+  - **Undo (`Cmd+Z` & Toast Undo button):** Instantly restores accidentally removed tiles (up to 20 steps).
+
+### Improved
+- Renamed the Inspector `Clear` button to **Remove** for clarity.
+
+---
+
 ## [1.4.0] — 2026-11-30
 
 ### Added

@@ -1225,6 +1225,9 @@ select:focus-visible {
 }
 
 .toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   padding: 9px 16px;
   border-radius: 10px;
   background: #232834;
@@ -1233,10 +1236,119 @@ select:focus-visible {
   font-size: 12.5px;
   font-weight: 500;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
 }
 
 .toast.error {
   background: #3a191a;
   border-color: rgba(255, 69, 58, 0.55);
   color: #ffd1ce;
+}
+
+.toast-undo {
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.toast-undo:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* Tile hover remove button */
+.tile-remove-btn {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(15, 17, 21, 0.82);
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transform: scale(0.85);
+  transition: opacity 120ms ease, transform 120ms ease, background-color 120ms ease;
+  z-index: 3;
+}
+
+.deck-tile:hover .tile-remove-btn,
+.deck-tile:focus-within .tile-remove-btn {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.tile-remove-btn:hover {
+  background: #e53935;
+  border-color: #ff6961;
+}
+
+/* Drag-to-Trash dropzone */
+.trash-dropzone {
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  border: 1.5px dashed rgba(255, 69, 58, 0.55);
+  background: rgba(255, 69, 58, 0.08);
+  color: #ff8a80;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: center;
+  transition: background-color 120ms ease, border-color 120ms ease, transform 120ms ease;
+}
+
+.trash-dropzone.drag-over {
+  background: rgba(255, 69, 58, 0.24);
+  border-color: #ff453a;
+  color: #ffffff;
+  transform: scale(1.01);
+}
+
+/* Tile right-click context menu */
+.tile-context-menu {
+  position: fixed;
+  min-width: 156px;
+  padding: 5px;
+  border-radius: 10px;
+  background: #1c202a;
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 200;
+}
+
+.ctx-item {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.ctx-item:hover {
+  background: var(--bg-elevated);
+}
+
+.ctx-item.danger {
+  color: #ff6961;
+}
+
+.ctx-item.danger:hover {
+  background: rgba(255, 69, 58, 0.16);
 }

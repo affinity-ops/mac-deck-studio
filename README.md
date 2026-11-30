@@ -18,8 +18,8 @@ Grab the ready-to-install macOS `.dmg` from **[GitHub Releases](https://github.c
 
 | Mac Architecture | Download |
 |---|---|
-| **Intel Mac (`x64` · macOS 11+)** | [`Mac-Deck-Studio-1.4.0-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.4.0/Mac-Deck-Studio-1.4.0-x64.dmg) |
-| **Apple Silicon (`arm64` · M1–M4 · macOS 11+)** | [`Mac-Deck-Studio-1.4.0-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.4.0/Mac-Deck-Studio-1.4.0-arm64.dmg) |
+| **Intel Mac (`x64` · macOS 11+)** | [`Mac-Deck-Studio-1.4.1-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.4.1/Mac-Deck-Studio-1.4.1-x64.dmg) |
+| **Apple Silicon (`arm64` · M1–M4 · macOS 11+)** | [`Mac-Deck-Studio-1.4.1-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.4.1/Mac-Deck-Studio-1.4.1-arm64.dmg) |
 
 See [CHANGELOG.md](CHANGELOG.md) for the full version history.
 

@@ -51,6 +51,10 @@
           </div>
         </div>
 
+        <div class="trash-dropzone hidden" id="trashDropzone" aria-label="Drop tile here to remove">
+          Drop tile here to remove it
+        </div>
+
         <div class="trigger-bar" id="triggerBar">
           <span class="trigger-label">Auto-switch on app:</span>
           <div class="trigger-chips" id="triggerChips"></div>
@@ -67,7 +71,7 @@
               <div class="deck-grid" id="deckGrid" role="grid" aria-label="Macro Deck Grid"></div>
             </div>
           </div>
-          <div class="stage-hint">Drag tiles to reorder, drop onto a page tab to move across pages, or hover a tab to pick a slot.</div>
+          <div class="stage-hint">Drag tiles to reorder, drop onto a page tab to move, hover × or press Delete to remove (Cmd+Z to undo).</div>
           <div class="stage-footer">
             <span class="stage-meta" id="bridgeEndpoint">Waiting...</span>
             <button type="button" class="credit-link" id="btnFooterAbout">Free tool by Patrick Matthews · Affinity Smart AI (ASAI)</button>
@@ -83,7 +87,7 @@
           </div>
           <div class="inspector-header-actions">
             <button type="button" class="btn btn-secondary btn-sm" id="btnTestAction">Test</button>
-            <button type="button" class="btn btn-danger-ghost btn-sm" id="btnClearSlot">Clear</button>
+            <button type="button" class="btn btn-danger-ghost btn-sm" id="btnClearSlot" title="Remove this tile (Delete / Backspace)">Remove</button>
           </div>
         </div>
 
@@ -319,7 +323,7 @@
           <div class="about-icon" id="aboutIcon" aria-hidden="true"></div>
           <div>
             <h3 class="about-name">Mac Deck Studio</h3>
-            <p class="about-version">Version 1.4.0 · Free &amp; Open Source (MIT)</p>
+            <p class="about-version">Version 1.4.1 · Free &amp; Open Source (MIT)</p>
           </div>
         </div>
         <p class="about-copy">
@@ -335,6 +339,11 @@
         <button type="button" class="btn btn-primary" id="btnVisitAsai">Visit affinitysmartai.co.uk</button>
       </div>
     </div>
+  </div>
+
+  <div class="tile-context-menu hidden" id="tileContextMenu" role="menu">
+    <button type="button" class="ctx-item" id="ctxDuplicateTile" role="menuitem">Duplicate Tile</button>
+    <button type="button" class="ctx-item danger" id="ctxRemoveTile" role="menuitem">Remove Tile</button>
   </div>
 
   <div class="toast-region" id="toastRegion" aria-live="polite"></div>

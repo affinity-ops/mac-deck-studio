@@ -35,7 +35,9 @@
     dragSource: null,
     tabHoverTimer: null,
     tabHoverTarget: null,
-    recordingHotkey: false
+    recordingHotkey: false,
+    undoStack: [],
+    contextTarget: null
   };
 
   const els = {
@@ -59,6 +61,7 @@
     newPageInput: document.getElementById("newPageInput"),
     btnCreatePageConfirm: document.getElementById("btnCreatePageConfirm"),
     btnCreatePageCancel: document.getElementById("btnCreatePageCancel"),
+    trashDropzone: document.getElementById("trashDropzone"),
     triggerChips: document.getElementById("triggerChips"),
     triggerAppSelect: document.getElementById("triggerAppSelect"),
     btnAddTriggerApp: document.getElementById("btnAddTriggerApp"),
@@ -136,6 +139,9 @@
     btnCloseAbout: document.getElementById("btnCloseAbout"),
     btnDismissAbout: document.getElementById("btnDismissAbout"),
     btnVisitAsai: document.getElementById("btnVisitAsai"),
+    tileContextMenu: document.getElementById("tileContextMenu"),
+    ctxDuplicateTile: document.getElementById("ctxDuplicateTile"),
+    ctxRemoveTile: document.getElementById("ctxRemoveTile"),
     toastRegion: document.getElementById("toastRegion")
   };
 
@@ -159,12 +165,25 @@
     }
   }
 
-  function showToast(message, isError = false) {
+  function showToast(message, isError = false, undoFn = null) {
     const toast = document.createElement("div");
     toast.className = isError ? "toast error" : "toast";
-    toast.textContent = message;
+    const span = document.createElement("span");
+    span.textContent = message;
+    toast.appendChild(span);
+    if (typeof undoFn === "function") {
+      const undoBtn = document.createElement("button");
+      undoBtn.type = "button";
+      undoBtn.className = "toast-undo";
+      undoBtn.textContent = "Undo";
+      undoBtn.addEventListener("click", () => {
+        toast.remove();
+        undoFn();
+      });
+      toast.appendChild(undoBtn);
+    }
     els.toastRegion.appendChild(toast);
-    setTimeout(() => toast.remove(), 3200);
+    setTimeout(() => toast.remove(), undoFn ? 5000 : 3200);
   }
 
   function setDirty(isDirty, slotKey = null, markPreviewStale = true) {
@@ -332,12 +351,98 @@
     }
   }
 
+  function hideContextMenu() {
+    state.contextTarget = null;
+    if (els.tileContextMenu) els.tileContextMenu.classList.add("hidden");
+  }
+
   function clearDragState() {
     clearTabHover();
     state.dragSource = null;
+    if (els.trashDropzone) {
+      els.trashDropzone.classList.add("hidden");
+      els.trashDropzone.classList.remove("drag-over");
+    }
     for (const tile of els.deckGrid.querySelectorAll(".deck-tile.dragging, .deck-tile.drag-over")) {
       tile.classList.remove("dragging", "drag-over");
     }
+  }
+
+  function removeTileAt(pageName, row, col) {
+    const list = getPageButtons(pageName);
+    const idx = list.findIndex((b) => b.row === row && b.col === col);
+    if (idx === -1) return false;
+    const removed = list.splice(idx, 1)[0];
+    const key = pageName + ":" + row + ":" + col;
+    const prevPreview = state.previews[key];
+    delete state.previews[key];
+    state.dirtySlots.delete(key);
+
+    state.undoStack.push({
+      page: pageName,
+      btn: JSON.parse(JSON.stringify(removed)),
+      preview: prevPreview
+    });
+    if (state.undoStack.length > 20) state.undoStack.shift();
+
+    setDirty(true, null, false);
+    renderAll();
+    showToast("Removed '" + (removed.label || "tile") + "' — press Cmd+S to sync", false, undoLastRemoval);
+    return true;
+  }
+
+  function undoLastRemoval() {
+    if (!state.undoStack.length) return false;
+    const item = state.undoStack.pop();
+    if (!state.config.pages[item.page]) return false;
+    let targetRow = item.btn.row;
+    let targetCol = item.btn.col;
+    if (
+      targetRow >= state.config.grid.rows ||
+      targetCol >= state.config.grid.columns ||
+      findButton(targetRow, targetCol, item.page)
+    ) {
+      const slot = findFirstEmptySlot(item.page);
+      if (!slot) {
+        showToast("Could not undo — page '" + item.page + "' is full", true);
+        return false;
+      }
+      targetRow = slot.row;
+      targetCol = slot.col;
+    }
+    item.btn.row = targetRow;
+    item.btn.col = targetCol;
+    state.config.pages[item.page].push(item.btn);
+    const key = item.page + ":" + targetRow + ":" + targetCol;
+    if (item.preview) state.previews[key] = item.preview;
+    state.currentPage = item.page;
+    state.selected = { row: targetRow, col: targetCol };
+    setDirty(true, null, false);
+    renderAll();
+    showToast("Restored '" + (item.btn.label || "tile") + "'");
+    return true;
+  }
+
+  function duplicateTileAt(pageName, row, col) {
+    const src = findButton(row, col, pageName);
+    if (!src) return false;
+    const slot = findFirstEmptySlot(pageName);
+    if (!slot) {
+      showToast("Page '" + pageName + "' is full — free a slot first", true);
+      return false;
+    }
+    const copy = JSON.parse(JSON.stringify(src));
+    copy.row = slot.row;
+    copy.col = slot.col;
+    state.config.pages[pageName].push(copy);
+    const srcKey = pageName + ":" + row + ":" + col;
+    const dstKey = pageName + ":" + slot.row + ":" + slot.col;
+    if (state.previews[srcKey]) state.previews[dstKey] = state.previews[srcKey];
+    state.selected = { row: slot.row, col: slot.col };
+    setDirty(true, null, false);
+    renderAll();
+    showToast("Duplicated '" + (copy.label || "tile") + "'");
+    return true;
   }
 
   function findFirstEmptySlot(pageName) {
@@ -584,6 +689,19 @@
             fallback.appendChild(nameSpan);
             tile.appendChild(fallback);
           }
+
+          const rmBtn = document.createElement("span");
+          rmBtn.className = "tile-remove-btn";
+          rmBtn.setAttribute("role", "button");
+          rmBtn.setAttribute("aria-label", "Remove " + (btn.label || "tile"));
+          rmBtn.title = "Remove tile";
+          rmBtn.textContent = "×";
+          rmBtn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            hideContextMenu();
+            removeTileAt(state.currentPage, r, c);
+          });
+          tile.appendChild(rmBtn);
         } else {
           const plus = document.createElement("span");
           plus.className = "tile-plus";
@@ -592,14 +710,33 @@
         }
 
         tile.addEventListener("click", () => {
+          hideContextMenu();
           state.selected = { row: r, col: c };
           renderDeckGrid();
           renderInspector();
         });
 
+        tile.addEventListener("contextmenu", (ev) => {
+          if (!btn) return;
+          ev.preventDefault();
+          state.selected = { row: r, col: c };
+          state.contextTarget = { page: state.currentPage, row: r, col: c };
+          renderDeckGrid();
+          renderInspector();
+          els.tileContextMenu.classList.remove("hidden");
+          const menuW = 165;
+          const menuH = 80;
+          const x = Math.min(ev.clientX, window.innerWidth - menuW - 8);
+          const y = Math.min(ev.clientY, window.innerHeight - menuH - 8);
+          els.tileContextMenu.style.left = Math.max(8, x) + "px";
+          els.tileContextMenu.style.top = Math.max(8, y) + "px";
+        });
+
         tile.addEventListener("dragstart", (ev) => {
+          hideContextMenu();
           state.dragSource = { page: state.currentPage, row: r, col: c };
           tile.classList.add("dragging");
+          if (els.trashDropzone) els.trashDropzone.classList.remove("hidden");
           ev.dataTransfer.effectAllowed = "move";
           ev.dataTransfer.setData("text/plain", state.currentPage + ":" + r + ":" + c);
         });
@@ -1485,9 +1622,48 @@
     });
 
     els.btnClearSlot.addEventListener("click", () => {
-      upsertButton(state.selected.row, state.selected.col, null);
-      renderDeckGrid();
-      renderInspector();
+      removeTileAt(state.currentPage, state.selected.row, state.selected.col);
+    });
+
+    if (els.trashDropzone) {
+      els.trashDropzone.addEventListener("dragover", (ev) => {
+        if (!state.dragSource) return;
+        ev.preventDefault();
+        ev.dataTransfer.dropEffect = "move";
+        els.trashDropzone.classList.add("drag-over");
+      });
+      els.trashDropzone.addEventListener("dragleave", () => {
+        els.trashDropzone.classList.remove("drag-over");
+      });
+      els.trashDropzone.addEventListener("drop", (ev) => {
+        ev.preventDefault();
+        const src = state.dragSource;
+        clearDragState();
+        if (!src) return;
+        removeTileAt(src.page, src.row, src.col);
+      });
+    }
+
+    if (els.ctxDuplicateTile) {
+      els.ctxDuplicateTile.addEventListener("click", () => {
+        const t = state.contextTarget;
+        hideContextMenu();
+        if (t) duplicateTileAt(t.page, t.row, t.col);
+      });
+    }
+
+    if (els.ctxRemoveTile) {
+      els.ctxRemoveTile.addEventListener("click", () => {
+        const t = state.contextTarget;
+        hideContextMenu();
+        if (t) removeTileAt(t.page, t.row, t.col);
+      });
+    }
+
+    window.addEventListener("click", (ev) => {
+      if (els.tileContextMenu && !els.tileContextMenu.contains(ev.target)) {
+        hideContextMenu();
+      }
     });
 
     els.btnMoveToPage.addEventListener("click", () => {
@@ -1680,8 +1856,27 @@
       if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "s") {
         ev.preventDefault();
         saveAndSync();
+        return;
+      }
+      const tag = ev.target && ev.target.tagName ? ev.target.tagName.toUpperCase() : "";
+      const isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (ev.target && ev.target.isContentEditable);
+      if (!isTyping && (ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "z") {
+        if (state.undoStack.length > 0) {
+          ev.preventDefault();
+          undoLastRemoval();
+        }
+        return;
+      }
+      if (!isTyping && (ev.key === "Backspace" || ev.key === "Delete")) {
+        const modalOpen = !els.settingsBackdrop.classList.contains("hidden") || !els.aboutBackdrop.classList.contains("hidden");
+        if (!modalOpen && findButton(state.selected.row, state.selected.col)) {
+          ev.preventDefault();
+          removeTileAt(state.currentPage, state.selected.row, state.selected.col);
+        }
+        return;
       }
       if (ev.key === "Escape") {
+        hideContextMenu();
         if (!els.settingsBackdrop.classList.contains("hidden")) closeSettingsModal();
         if (!els.aboutBackdrop.classList.contains("hidden")) closeAboutModal();
       }
