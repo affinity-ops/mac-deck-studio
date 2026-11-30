@@ -79,19 +79,40 @@ public class MainActivity extends Activity {
         });
         row.addView(stopBtn);
 
+        Button testBtn = new Button(this);
+        testBtn.setText("Test Speaker");
+        testBtn.setOnClickListener(v -> {
+            Intent svc = new Intent(this, VoiceService.class);
+            svc.putExtra("test_speaker", true);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(svc);
+            } else {
+                startService(svc);
+            }
+        });
+        row.addView(testBtn);
+
         root.addView(row);
         setContentView(root);
 
-        ensureMicAndStart();
+        ensureMicAndStart(getIntent() != null && getIntent().getBooleanExtra("test_speaker", false));
     }
 
     private void ensureMicAndStart() {
+        ensureMicAndStart(false);
+    }
+
+    private void ensureMicAndStart(boolean testSpeaker) {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, REQ_MIC);
             return;
         }
         Intent svc = new Intent(this, VoiceService.class);
-        stopService(svc);
+        if (testSpeaker) {
+            svc.putExtra("test_speaker", true);
+        } else {
+            stopService(svc);
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(svc);
         } else {

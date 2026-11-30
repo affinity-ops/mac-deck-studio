@@ -96,10 +96,10 @@ select:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 18px 0 84px;
+  padding: 0 16px 0 80px;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
-  gap: 14px;
+  gap: 12px;
   -webkit-app-region: drag;
 }
 
@@ -108,10 +108,20 @@ select:focus-visible {
   -webkit-app-region: no-drag;
 }
 
-.topbar-left, .topbar-right {
+.topbar-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -130,7 +140,7 @@ select:focus-visible {
 
 .app-title {
   margin: 0;
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: -0.015em;
   white-space: nowrap;
@@ -139,14 +149,25 @@ select:focus-visible {
 .status-pill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 4px 10px;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
   border-radius: 999px;
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   font-size: 12px;
+  line-height: 1;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+  max-width: 230px;
+}
+
+#statusText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .status-dot {
@@ -167,7 +188,10 @@ select:focus-visible {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 220px;
+  flex: 0 1 240px;
+  min-width: 0;
+  text-align: right;
+  margin-right: 4px;
 }
 
 /* Buttons */
@@ -1151,6 +1175,7 @@ select:focus-visible {
 .modal-backdrop {
   position: fixed;
   inset: 0;
+  padding: 20px;
   background: rgba(0, 0, 0, 0.62);
   display: flex;
   align-items: center;
@@ -1160,7 +1185,10 @@ select:focus-visible {
 
 .modal-sheet {
   width: 440px;
-  max-width: calc(100vw - 32px);
+  max-width: calc(100vw - 40px);
+  max-height: calc(100vh - 40px);
+  display: flex;
+  flex-direction: column;
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: 14px;
@@ -1174,6 +1202,7 @@ select:focus-visible {
   justify-content: space-between;
   padding: 14px 18px;
   border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
 }
 
 .modal-title {
@@ -1183,10 +1212,14 @@ select:focus-visible {
 }
 
 .modal-body {
-  padding: 18px;
+  padding: 16px 18px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .modal-footer {
@@ -1195,6 +1228,7 @@ select:focus-visible {
   gap: 8px;
   padding: 12px 18px;
   border-top: 1px solid var(--border-subtle);
+  flex-shrink: 0;
 }
 
 .checkbox-row {
@@ -1354,6 +1388,18 @@ select:focus-visible {
 }
 
 /* Voice Assistant UI */
+#btnVoice.voice-active {
+  background: rgba(10, 132, 255, 0.16);
+  border-color: rgba(10, 132, 255, 0.5);
+  color: #ffffff;
+}
+
+#btnVoice.voice-awake {
+  background: rgba(48, 209, 88, 0.22);
+  border-color: rgba(48, 209, 88, 0.65);
+  color: #ffffff;
+}
+
 .voice-dot {
   width: 8px;
   height: 8px;
@@ -1460,5 +1506,33 @@ select:focus-visible {
   grid-template-columns: 1fr 1fr;
   gap: 4px 12px;
   font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.voice-speed-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.voice-speed-badge {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.voice-speed-slider {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.voice-speed-ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
   color: var(--text-muted);
 }

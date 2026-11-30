@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>uk.co.affinitysmartai.macdeckstudio.voicehelper</string>
+  <key>CFBundleName</key>
+  <string>mac-deck-voice</string>
+  <key>CFBundleVersion</key>
+  <string>1.6.1</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Mac Deck Studio uses the microphone to listen for your custom wake word and hands-free voice commands.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Mac Deck Studio uses on-device speech recognition to turn your spoken commands into Mac actions.</string>
+</dict>
+</plist>

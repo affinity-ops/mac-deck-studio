@@ -31,7 +31,7 @@
         <button type="button" class="btn btn-ghost" id="btnAbout">About</button>
         <button type="button" class="btn btn-secondary" id="btnSettings">Settings</button>
         <button type="button" class="btn btn-secondary" id="btnShowOnEcho" title="Switch Echo Show 5 to the currently selected page">
-          Show Page on Echo
+          Show on Echo
         </button>
         <button type="button" class="btn btn-primary" id="btnSaveSync">
           <span class="dirty-dot hidden" id="dirtyDot"></span>
@@ -402,6 +402,20 @@
           <input type="password" id="voiceElevenKeyInput" class="input" placeholder="sk_..." autocomplete="off">
         </div>
 
+        <div class="field-group">
+          <div class="voice-speed-header">
+            <label class="field-label" for="voiceSpeedSlider">Reply Voice Speed</label>
+            <span class="voice-speed-badge" id="voiceSpeedValue">1.22× · Brisk</span>
+          </div>
+          <input type="range" id="voiceSpeedSlider" class="voice-speed-slider" min="140" max="240" step="2" value="188">
+          <div class="voice-speed-ticks">
+            <span>Slower</span>
+            <span>Normal</span>
+            <span>Brisk</span>
+            <span>Faster</span>
+          </div>
+        </div>
+
         <div class="voice-two-col">
           <label class="checkbox-row">
             <input type="checkbox" id="voiceReplyCheck">
@@ -459,7 +473,7 @@
           <div class="about-icon" id="aboutIcon" aria-hidden="true"></div>
           <div>
             <h3 class="about-name">Mac Deck Studio</h3>
-            <p class="about-version">Version 1.6.0 · Free &amp; Open Source (MIT)</p>
+            <p class="about-version">Version 1.6.1 · Free &amp; Open Source (MIT)</p>
           </div>
         </div>
         <p class="about-copy">

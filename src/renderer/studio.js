@@ -42,6 +42,7 @@
 
   const els = {
     brandIcon: document.getElementById("brandIcon"),
+    statusPill: document.getElementById("statusPill"),
     statusDot: document.getElementById("statusDot"),
     statusText: document.getElementById("statusText"),
     btnUpdateAvailable: document.getElementById("btnUpdateAvailable"),
@@ -170,6 +171,8 @@
     voiceMacOsWrap: document.getElementById("voiceMacOsWrap"),
     voiceNameSelect: document.getElementById("voiceNameSelect"),
     voiceLocaleSelect: document.getElementById("voiceLocaleSelect"),
+    voiceSpeedSlider: document.getElementById("voiceSpeedSlider"),
+    voiceSpeedValue: document.getElementById("voiceSpeedValue"),
     voiceReplyCheck: document.getElementById("voiceReplyCheck"),
     voiceChimeCheck: document.getElementById("voiceChimeCheck"),
     btnVoiceListenNow: document.getElementById("btnVoiceListenNow"),
@@ -363,17 +366,25 @@
       ? " · USB Ready (127.0.0.1:" + s.bridgePort + ")"
       : "";
     els.bridgeEndpoint.textContent = s.bridgeHost + ":" + s.bridgePort + usbTag;
-    els.lastEvent.textContent = s.lastEvent || "Ready";
+    const eventText = String(s.lastEvent || "Ready").replace(/__pages__/g, "Pages");
+    els.lastEvent.textContent = eventText;
+    els.lastEvent.title = eventText;
     if (s.connectedClients && s.connectedClients.length > 0) {
       const c = s.connectedClients[0];
-      const via = c.via === "USB" ? "USB Direct" : c.ip;
+      const viaShort = c.via === "USB" ? "USB" : c.ip;
+      const viaFull = c.via === "USB" ? "USB Direct (127.0.0.1)" : c.ip;
+      const pageLabel = c.page === "__pages__" ? "Pages" : c.page;
       els.statusDot.classList.add("online");
-      els.statusText.textContent = "Echo Connected · " + via + " (" + c.page + ")";
+      els.statusText.textContent = "Echo · " + viaShort + " (" + pageLabel + ")";
+      els.statusPill.title = "Echo Show 5 Connected via " + viaFull + " · Current page: " + pageLabel;
     } else {
       els.statusDot.classList.remove("online");
       els.statusText.textContent = s.usbDevices && s.usbDevices.length > 0
-        ? "USB Ready · Waiting for Macro Deck"
-        : "Waiting for Echo Show 5";
+        ? "USB Ready · Waiting"
+        : "Waiting for Echo";
+      els.statusPill.title = s.usbDevices && s.usbDevices.length > 0
+        ? "USB Direct tunnel active on 127.0.0.1 — tap Connect via USB in Macro Deck Client"
+        : "Waiting for Macro Deck Client on your Echo Show 5";
     }
   }
 
@@ -1378,6 +1389,8 @@
     const hwTag = vs.echoConnected ? ("Echo Show 5 · " + (vs.echoVia || "LAN")) : (vs.activeInput || "Mac Mic");
     els.voiceDot.className = "voice-dot" + (st !== "off" ? " " + st : "");
     els.voiceModalDot.className = "voice-dot" + (st !== "off" ? " " + st : "");
+    els.btnVoice.classList.toggle("voice-active", st === "listening" || st === "speaking");
+    els.btnVoice.classList.toggle("voice-awake", st === "awake");
 
     if (st === "awake") {
       els.voiceBtnLabel.textContent = "Listening...";
@@ -1386,7 +1399,8 @@
       els.voiceBtnLabel.textContent = "Speaking...";
       els.voiceModalState.textContent = "Speaking reply on " + (vs.echoConnected && vs.audioSource !== "mac" ? "Echo Show 5 speaker" : "Mac speaker") + "...";
     } else if (st === "listening") {
-      els.voiceBtnLabel.textContent = (vs.echoConnected ? "Echo Voice · " : "Voice · ") + primaryWake;
+      els.voiceBtnLabel.textContent = primaryWake;
+      els.btnVoice.title = "Listening on " + hwTag + ' for "' + primaryWake + '" — click to configure';
       els.voiceModalState.textContent =
         "Listening via " + hwTag + (vs.onDevice ? " (on-device)" : "") + ' for "' + primaryWake + '"';
     } else if (st === "waiting_echo") {
@@ -1399,7 +1413,7 @@
       els.voiceBtnLabel.textContent = "Voice !";
       els.voiceModalState.textContent = "Voice permission or setup required";
     } else {
-      els.voiceBtnLabel.textContent = vs.echoConnected ? "Echo Voice (Off)" : "Voice";
+      els.voiceBtnLabel.textContent = "Voice (Off)";
       els.voiceModalState.textContent = vs.echoConnected
         ? "Echo Show 5 Voice Satellite connected (" + vs.echoVia + ") — enable below"
         : "Voice Assistant is Off";
@@ -1434,6 +1448,15 @@
     }
   }
 
+  function updateVoiceSpeedReadout(rawRate) {
+    const rate = Math.max(140, Math.min(240, Number.parseInt(rawRate, 10) || 188));
+    // Matches voice-engine.js Piper lengthScale = clamp(0.82 * (188 / rate), 0.65, 1.25)
+    const lengthScale = Math.max(0.65, Math.min(1.25, 0.82 * (188 / rate)));
+    const mult = (1 / lengthScale).toFixed(2);
+    const label = rate <= 156 ? "Slow" : (rate <= 176 ? "Normal" : (rate <= 202 ? "Brisk" : (rate <= 224 ? "Fast" : "Very Fast")));
+    els.voiceSpeedValue.textContent = mult + "× · " + label;
+  }
+
   async function openVoiceModal() {
     if (!api.getVoiceSettings) return;
     const [vs, status] = await Promise.all([api.getVoiceSettings(), api.getVoiceStatus()]);
@@ -1441,6 +1464,9 @@
     els.voiceWakeInput.value = vs.wakePhrase || "Hey Echo";
     els.voiceAudioSourceSelect.value = vs.audioSource || "auto";
     els.voiceProviderSelect.value = vs.ttsProvider || (vs.piperInstalled ? "piper" : "macos");
+    const rateVal = Math.max(140, Math.min(240, Number(vs.speakRate) || 188));
+    els.voiceSpeedSlider.value = String(rateVal);
+    updateVoiceSpeedReadout(rateVal);
     els.voiceReplyCheck.checked = vs.replyEnabled !== false;
     els.voiceChimeCheck.checked = vs.chimeEnabled !== false;
     els.voiceOpenAiKeyInput.value = vs.openaiApiKey || "";
@@ -1946,6 +1972,9 @@
     els.btnOpenSpeechSettings.addEventListener("click", () => api.openSpeechSettings());
 
     els.voiceProviderSelect.addEventListener("change", syncVoiceProviderVisibility);
+    els.voiceSpeedSlider.addEventListener("input", () => {
+      updateVoiceSpeedReadout(els.voiceSpeedSlider.value);
+    });
 
     function collectVoiceFormSettings() {
       return {
@@ -1960,6 +1989,7 @@
         elevenApiKey: els.voiceElevenKeyInput.value.trim(),
         voiceName: els.voiceNameSelect.value,
         locale: els.voiceLocaleSelect.value,
+        speakRate: Number.parseInt(els.voiceSpeedSlider.value, 10) || 188,
         replyEnabled: els.voiceReplyCheck.checked,
         chimeEnabled: els.voiceChimeCheck.checked
       };

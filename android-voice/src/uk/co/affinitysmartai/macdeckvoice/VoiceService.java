@@ -48,6 +48,9 @@ public class VoiceService extends Service {
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean playingReply = new AtomicBoolean(false);
+    private final Object audioLock = new Object();
+    private volatile AudioRecord activeRecorder = null;
+    private volatile boolean recorderIdle = true;
     private Thread workerThread;
     private PowerManager.WakeLock wakeLock;
 
@@ -68,6 +71,9 @@ public class VoiceService extends Service {
         if (running.compareAndSet(false, true)) {
             workerThread = new Thread(this::runLoop, "MacDeckVoiceLoop");
             workerThread.start();
+        }
+        if (intent != null && intent.getBooleanExtra("test_speaker", false)) {
+            new Thread(this::playWakeChime, "MacDeckVoiceTest").start();
         }
         return START_STICKY;
     }
@@ -148,6 +154,62 @@ public class VoiceService extends Service {
         return null;
     }
 
+    private void releaseRecorder() {
+        synchronized (audioLock) {
+            if (activeRecorder != null) {
+                try { activeRecorder.stop(); } catch (Exception ignored) {}
+                try { activeRecorder.release(); } catch (Exception ignored) {}
+                activeRecorder = null;
+            }
+            recorderIdle = true;
+            audioLock.notifyAll();
+        }
+    }
+
+    private void waitForRecorderRelease() {
+        long deadline = System.currentTimeMillis() + 500;
+        synchronized (audioLock) {
+            while (!recorderIdle && System.currentTimeMillis() < deadline) {
+                try {
+                    audioLock.wait(50);
+                } catch (InterruptedException ignored) {
+                    break;
+                }
+            }
+        }
+    }
+
+    private AudioRecord ensureRecorder() {
+        synchronized (audioLock) {
+            if (activeRecorder != null) {
+                recorderIdle = false;
+                return activeRecorder;
+            }
+            int sampleRate = 16000;
+            int minBuf = AudioRecord.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            );
+            int bufSize = Math.max(minBuf * 2, 6400);
+            AudioRecord r = new AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                bufSize
+            );
+            if (r.getState() != AudioRecord.STATE_INITIALIZED) {
+                try { r.release(); } catch (Exception ignored) {}
+                return null;
+            }
+            r.startRecording();
+            activeRecorder = r;
+            recorderIdle = false;
+            return activeRecorder;
+        }
+    }
+
     private void runLoop() {
         while (running.get()) {
             Socket sock = connectBestHost();
@@ -161,7 +223,6 @@ public class VoiceService extends Service {
                 continue;
             }
 
-            AudioRecord recorder = null;
             Thread readerThread = null;
             try {
                 DataOutputStream out = new DataOutputStream(sock.getOutputStream());
@@ -199,34 +260,34 @@ public class VoiceService extends Service {
                 }, "MacDeckVoiceReader");
                 readerThread.start();
 
-                int sampleRate = 16000;
-                int minBuf = AudioRecord.getMinBufferSize(
-                    sampleRate,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT
-                );
-                int bufSize = Math.max(minBuf * 2, 6400);
-                recorder = new AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                    sampleRate,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    bufSize
-                );
-
-                if (recorder.getState() != AudioRecord.STATE_INITIALIZED) {
-                    updateStatus("Mic init failed — check permission");
-                    Thread.sleep(4000);
-                    continue;
-                }
-
-                recorder.startRecording();
                 byte[] pcmChunk = new byte[3200]; // 100ms @ 16kHz 16-bit mono
+                long lastLogMs = 0;
 
                 while (running.get() && !sock.isClosed()) {
-                    int n = recorder.read(pcmChunk, 0, pcmChunk.length);
-                    if (n <= 0) continue;
-                    if (playingReply.get()) continue;
+                    if (playingReply.get()) {
+                        releaseRecorder();
+                        Thread.sleep(80);
+                        continue;
+                    }
+                    AudioRecord rec = ensureRecorder();
+                    if (rec == null) {
+                        updateStatus("Mic init failed — check permission");
+                        Thread.sleep(3000);
+                        continue;
+                    }
+                    int n = rec.read(pcmChunk, 0, pcmChunk.length);
+                    if (n <= 0 || playingReply.get()) continue;
+                    long nowMs = System.currentTimeMillis();
+                    if (nowMs - lastLogMs > 5000) {
+                        int peak = 0;
+                        for (int i = 0; i + 1 < n; i += 2) {
+                            int s = (short) ((pcmChunk[i] & 0xff) | (pcmChunk[i + 1] << 8));
+                            int a = Math.abs(s);
+                            if (a > peak) peak = a;
+                        }
+                        android.util.Log.i("MacDeckVoice", "Mic streaming peak=" + peak + " bytes=" + n);
+                        lastLogMs = nowMs;
+                    }
                     synchronized (out) {
                         out.writeByte(MSG_PCM);
                         out.writeInt(n);
@@ -237,7 +298,7 @@ public class VoiceService extends Service {
             } catch (Exception ignored) {
                 // Reconnect on error
             } finally {
-                try { if (recorder != null) { recorder.stop(); recorder.release(); } } catch (Exception ignored) {}
+                releaseRecorder();
                 try { sock.close(); } catch (Exception ignored) {}
                 if (readerThread != null) readerThread.interrupt();
             }
@@ -252,22 +313,28 @@ public class VoiceService extends Service {
 
     private void playWakeChime() {
         playingReply.set(true);
+        waitForRecorderRelease();
         AudioTrack track = null;
         try {
-            int sr = 24000;
-            int totalSamples = (int) (sr * 0.18);
+            Thread.sleep(60);
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            int vol = am != null ? am.getStreamVolume(AudioManager.STREAM_MUSIC) : -1;
+            int maxVol = am != null ? am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) : -1;
+            android.util.Log.i("MacDeckVoice", "Playing wake chime vol=" + vol + "/" + maxVol);
+            int sr = 48000;
+            int totalSamples = (int) (sr * 0.25);
             short[] samples = new short[totalSamples];
             for (int i = 0; i < totalSamples; i++) {
                 double t = (double) i / sr;
-                double freq = (t < 0.085) ? 587.33 : 880.0; // Clean warm D5 -> A5 chime
-                double localT = (t < 0.085) ? t : (t - 0.085);
-                double dur = (t < 0.085) ? 0.085 : 0.095;
+                double freq = (t < 0.11) ? 587.33 : 880.0; // Clean warm D5 -> A5 chime
+                double localT = (t < 0.11) ? t : (t - 0.11);
+                double dur = (t < 0.11) ? 0.11 : 0.14;
                 double env = Math.sin(Math.PI * Math.min(1.0, localT / dur));
-                samples[i] = (short) (Math.sin(2.0 * Math.PI * freq * t) * env * 11000.0);
+                samples[i] = (short) (Math.sin(2.0 * Math.PI * freq * t) * env * 22000.0);
             }
             AudioAttributes attrs = new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build();
             AudioFormat fmt = new AudioFormat.Builder()
                 .setSampleRate(sr)
@@ -275,11 +342,13 @@ public class VoiceService extends Service {
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                 .build();
             track = new AudioTrack(attrs, fmt, samples.length * 2, AudioTrack.MODE_STATIC, AudioManager.AUDIO_SESSION_ID_GENERATE);
-            track.write(samples, 0, samples.length);
+            track.setVolume(1.0f);
+            int written = track.write(samples, 0, samples.length);
             track.play();
-            Thread.sleep(240);
-        } catch (Exception ignored) {
-            // Ignore audio error
+            android.util.Log.i("MacDeckVoice", "Wake chime started written=" + written + " state=" + track.getPlayState());
+            Thread.sleep(320);
+        } catch (Exception e) {
+            android.util.Log.e("MacDeckVoice", "Chime error", e);
         } finally {
             try { if (track != null) { track.stop(); track.release(); } } catch (Exception ignored) {}
             playingReply.set(false);
@@ -288,29 +357,39 @@ public class VoiceService extends Service {
 
     private void playReplyAudio(byte[] audioBytes) {
         playingReply.set(true);
+        waitForRecorderRelease();
         MediaPlayer mp = null;
-        File tmp = new File(getCacheDir(), "reply_audio.bin");
+        boolean isWav = audioBytes.length >= 4 && audioBytes[0] == 'R' && audioBytes[1] == 'I' && audioBytes[2] == 'F' && audioBytes[3] == 'F';
+        File tmp = new File(getCacheDir(), isWav ? "reply_audio.wav" : "reply_audio.mp3");
         try {
+            Thread.sleep(80);
             try (FileOutputStream fos = new FileOutputStream(tmp)) {
                 fos.write(audioBytes);
             }
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            int vol = am != null ? am.getStreamVolume(AudioManager.STREAM_MUSIC) : -1;
+            int maxVol = am != null ? am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) : -1;
+            android.util.Log.i("MacDeckVoice", "Playing reply audio bytes=" + audioBytes.length + " file=" + tmp.getName() + " vol=" + vol + "/" + maxVol);
             mp = new MediaPlayer();
             mp.setAudioAttributes(new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build());
+            mp.setVolume(1.0f, 1.0f);
             mp.setDataSource(tmp.getAbsolutePath());
             mp.prepare();
 
             final Object doneLock = new Object();
             final AtomicBoolean finished = new AtomicBoolean(false);
             mp.setOnCompletionListener(player -> {
+                android.util.Log.i("MacDeckVoice", "Reply playback completed");
                 synchronized (doneLock) {
                     finished.set(true);
                     doneLock.notifyAll();
                 }
             });
             mp.setOnErrorListener((player, what, extra) -> {
+                android.util.Log.e("MacDeckVoice", "MediaPlayer error what=" + what + " extra=" + extra);
                 synchronized (doneLock) {
                     finished.set(true);
                     doneLock.notifyAll();
@@ -324,8 +403,8 @@ public class VoiceService extends Service {
                 }
             }
             Thread.sleep(280);
-        } catch (Exception ignored) {
-            // Ignore playback failure
+        } catch (Exception e) {
+            android.util.Log.e("MacDeckVoice", "Reply playback exception", e);
         } finally {
             try { if (mp != null) { mp.release(); } } catch (Exception ignored) {}
             playingReply.set(false);

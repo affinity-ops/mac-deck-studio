@@ -18,9 +18,9 @@ Grab the ready-to-install macOS `.dmg` from **[GitHub Releases](https://github.c
 
 | Platform / Download | File |
 |---|---|
-| **Intel Mac (`x64` · macOS 11+)** | [`Mac-Deck-Studio-1.6.0-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.6.0/Mac-Deck-Studio-1.6.0-x64.dmg) |
-| **Apple Silicon (`arm64` · M1–M4 · macOS 11+)** | [`Mac-Deck-Studio-1.6.0-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.6.0/Mac-Deck-Studio-1.6.0-arm64.dmg) |
-| **Echo Show 5 / Android Voice Satellite (Optional)** | [`MacDeckVoice.apk`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.6.0/MacDeckVoice.apk) |
+| **Intel Mac (`x64` · macOS 11+)** | [`Mac-Deck-Studio-1.6.1-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.6.1/Mac-Deck-Studio-1.6.1-x64.dmg) |
+| **Apple Silicon (`arm64` · M1–M4 · macOS 11+)** | [`Mac-Deck-Studio-1.6.1-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.6.1/Mac-Deck-Studio-1.6.1-arm64.dmg) |
+| **Echo Show 5 / Android Voice Satellite (Optional)** | [`MacDeckVoice.apk`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.6.1/MacDeckVoice.apk) |
 
 See [CHANGELOG.md](CHANGELOG.md) for the full version history.
 
@@ -46,7 +46,7 @@ Macro Deck's official desktop builds ship for Apple Silicon (`aarch64`), leaving
 ### Key Features
 - **Works with the stock Macro Deck Client app** — no custom Android APK required.
 - **Automatic real macOS app icons & custom images** — scans `/Applications` and `/System/Applications` (including Adobe subfolders & Cryptex apps like Safari), renders crisp 240×240 tiles via macOS AppKit (`NSWorkspace` + SF Symbols), and lets you upload custom `PNG` / `JPG` / `WebP` logos for any tile.
-- **Hands-Free Voice Assistant & Custom Wake Word ("Hey Echo")** — powered by Apple's on-device `SFSpeechRecognizer` (universal `x64` + `arm64` helper, zero API keys). Set any custom wake name in the **Voice** panel (`Hey Echo`, `Hey ASAI`, `Hey Mac`), talk to open apps, trigger any deck tile/routine, switch Echo Show 5 pages, control media/volume, dictate text, or search the web — with spoken voice replies (`Daniel`, `Samantha`, `Karen`, `Moira`) and an optional **Push to Talk** tile!
+- **Hands-Free Echo Show 5 Voice Assistant & Custom Wake Word ("Hey Echo")** — talk directly to your Echo Show 5's built-in far-field mic and hear warm neural British replies (offline **Piper ONNX** `Cori HD` / `Alba`, plus optional OpenAI or ElevenLabs TTS, with a live **Reply Voice Speed** slider!) straight out of the Echo Show 5 speaker via the lightweight `MacDeckVoice.apk` companion. Uses 100% offline **Vosk** (or Apple's on-device `SFSpeechRecognizer`) with customizable wake words, natural polite phrasing (`"Hey Echo, please open Safari"`), and fuzzy tile/app matching.
 - **Wi-Fi + USB Direct Mode (`127.0.0.1` via automatic `adb reverse`)** — works 100% wirelessly over Wi-Fi (with automatic IP rebinding when your Mac changes networks), *or* plug in a USB cable and connect Macro Deck Client to `127.0.0.1:8191` for `<1 ms` wired reliability that survives Wi-Fi switches, Guest networks, VPNs, and offline use.
 - **Auto-Switching App Profiles ("Smart Deck")** — link any page to one or more Mac apps so your Echo Show 5 / tablet automatically switches to `creative` when you open Photoshop/Figma, `dev` when you focus VS Code, or `emails` when you open Mail.
 - **Live Dynamic Tiles** — real-time **Clock**, **Volume & Mute state**, **Now Playing (Spotify / Apple Music)**, and **Mac CPU & RAM** tiles right on your screen, each interactive on tap.

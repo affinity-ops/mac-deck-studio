@@ -5,6 +5,27 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.6.1] — 2026-11-30
+
+### Added
+- **Interactive Reply Voice Speed Slider:** Drag the new **Reply Voice Speed** slider (`0.91×` Slower → `1.22×` Brisk default → `1.54×` Faster) right inside the Voice Assistant modal with a live speed multiplier readout, wired directly to Piper Neural TTS (`--length-scale`) and macOS TTS.
+- **Natural & Polite Command Understanding + Fuzzy Matching:** Strips polite conversational fillers (`please`, `can you`, `could you`, `would you`, `for me`, `the`, `app`), waits calmly for incomplete prefixes (`"Hey Echo, please open..."`) instead of cutting off mid-sentence, and adds Levenshtein fuzzy matching across all deck tiles, installed Mac apps, and pages for stronger UK/regional accent accuracy.
+- **Test Speaker Button in `MacDeckVoice.apk`:** Built-in speaker diagnostic right inside the Echo Show 5 companion app.
+
+### Improved
+- **Scrollable Modals with Pinned Save Footer:** Capped all modals to viewport height (`calc(100vh - 40px)`) with a smoothly scrolling body and permanently pinned header & **Cancel / Save** footer so you never have to resize the window to save settings.
+- **Clean Single-Line Top Bar:** Compacted the connection pill (`Echo · USB (home)`, mapping `__pages__` cleanly to `Pages`), tightened button spacing, and gave the live status readout generous horizontal breathing room without wrapping.
+- **Larger Offline Speech Model Support:** Automatically prefers larger Vosk dynamic-graph models (`vosk-model-en-us-0.22-lgraph`) over `small` models when installed.
+- **Transparent Unrecognized Feedback:** When a spoken phrase isn't matched, the assistant tells you what it heard so you can immediately spot mishearings.
+
+### Fixed
+- **Offline Vosk Streaming Recognizer (`vosk_recognizer.py`):** Replaced macOS TCC-sensitive Apple Speech subprocess for Echo Show 5 PCM streams with 100% local offline **Vosk** (`<100 ms` partials, zero `SIGABRT` privacy crashes, zero 60-second session timeouts) plus a soft-clipped `1.5×` mic boost tuned for Echo Show 5's `TLV320AIC3101` microphone array.
+- **Embedded `Info.plist` in Universal `mac-deck-voice` Helper:** Prevents macOS 13+ TCC `SIGABRT` when using the Mac-microphone Apple Speech fallback without Vosk.
+- **Echo Show 5 Speaker Playback (`MacDeckVoice.apk`):** Cleanly pauses & releases `AudioRecord` via thread-safe synchronization before playing wake chimes or Piper neural voice replies over `USAGE_MEDIA` (`STREAM_MUSIC`) with proper `.wav`/`.mp3` extensions, then automatically resumes listening afterward — fixing MediaTek HAL capture/playback contention on LineageOS 18.1 (`checkers`).
+- **One-Shot Command Cutoff:** Stopped bare partial `"Hey Echo"` frames from resetting Vosk or triggering the wake chime mid-sentence when speaking a full command in one breath (e.g., `"Hey Echo, please open Safari"`).
+
+---
+
 ## [1.6.0] — 2026-11-30
 
 ### Added

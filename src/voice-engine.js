@@ -75,8 +75,11 @@ const QUICK_SITES = {
 const APP_ALIASES = {
   "vs code": "Visual Studio Code",
   "vscode": "Visual Studio Code",
+  "v s code": "Visual Studio Code",
+  "visual studio code": "Visual Studio Code",
   "code": "Visual Studio Code",
   "chrome": "Google Chrome",
+  "google chrome": "Google Chrome",
   "browser": "Google Chrome",
   "photoshop": "Adobe Photoshop",
   "illustrator": "Adobe Illustrator",
@@ -85,8 +88,13 @@ const APP_ALIASES = {
   "lightroom": "Adobe Lightroom",
   "music": "Music",
   "spotify": "Spotify",
+  "spot if i": "Spotify",
   "mail": "Mail",
   "safari": "Safari",
+  "safaris": "Safari",
+  "so far i": "Safari",
+  "so far he": "Safari",
+  "sephora": "Safari",
   "finder": "Finder",
   "terminal": "Terminal",
   "notes": "Notes",
@@ -94,7 +102,24 @@ const APP_ALIASES = {
   "settings": "System Settings",
   "system settings": "System Settings",
   "activity monitor": "Activity Monitor",
-  "calculator": "Calculator"
+  "calculator": "Calculator",
+  "vlc": "VLC",
+  "v l c": "VLC",
+  "anti gravity": "Antigravity",
+  "antigravity": "Antigravity",
+  "claude": "Claude",
+  "claud": "Claude",
+  "cloud": "Claude",
+  "cursor": "Cursor",
+  "you tube": "YouTube",
+  "youtube": "YouTube",
+  "tor": "Tor Browser",
+  "tor browser": "Tor Browser",
+  "balena": "balenaEtcher",
+  "balena etcher": "balenaEtcher",
+  "etcher": "balenaEtcher",
+  "malwarebytes": "Malwarebytes",
+  "malware bytes": "Malwarebytes"
 };
 
 function normalizeSpeech(raw) {
@@ -106,6 +131,64 @@ function normalizeSpeech(raw) {
     .trim();
 }
 
+function stripPoliteFillers(norm) {
+  let s = String(norm || "").trim();
+  const leadRe = /^(?:please|can you|could you|would you|will you|go ahead and|just|kindly|i want to|i would like to|id like to|hey|okay|ok|well|um|uh|er|erm|now)\s+/i;
+  const trailRe = /\s+(?:please|for me|right now|now|thanks|thank you|cheers)$/i;
+  for (let i = 0; i < 6; i++) {
+    const next = s.replace(leadRe, "").replace(trailRe, "").trim();
+    if (next === s) break;
+    s = next;
+  }
+  return s;
+}
+
+function isOnlyFiller(norm) {
+  const s = stripPoliteFillers(norm);
+  if (!s) return true;
+  return /^(?:please|can you|could you|would you|will you|just|um|uh|er|erm|ok|okay|well|now|hey|echo)$/i.test(s);
+}
+
+function isIncompleteCommand(norm) {
+  const s = stripPoliteFillers(norm);
+  if (!s) return true;
+  return /^(?:open|open up|launch|start|run|trigger|press|tap|load|bring up|fire up|show|show me|switch|switch to|go|go to|visit|set|set the|set volume|set volume to|volume to|search|search for|google|look up|type|dictate|write|run shortcut|shortcut|what|whats|tell me|tell me the|turn|turn the|increase|decrease|lower)(?:\s+(?:the|my|a|to|for|up|down))?$/i.test(s);
+}
+
+function levenshtein(a, b) {
+  const s = String(a || "");
+  const t = String(b || "");
+  if (s === t) return 0;
+  if (!s.length) return t.length;
+  if (!t.length) return s.length;
+  const prev = new Array(t.length + 1);
+  const curr = new Array(t.length + 1);
+  for (let j = 0; j <= t.length; j++) prev[j] = j;
+  for (let i = 1; i <= s.length; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= t.length; j++) {
+      const cost = s[i - 1] === t[j - 1] ? 0 : 1;
+      curr[j] = Math.min(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost);
+    }
+    for (let j = 0; j <= t.length; j++) prev[j] = curr[j];
+  }
+  return prev[t.length];
+}
+
+function fuzzySimilarity(a, b) {
+  const s = normalizeSpeech(a).replace(/\s+/g, "");
+  const t = normalizeSpeech(b).replace(/\s+/g, "");
+  if (!s || !t) return 0;
+  if (s === t) return 1;
+  const maxLen = Math.max(s.length, t.length);
+  if (maxLen < 3) return 0;
+  return 1 - levenshtein(s, t) / maxLen;
+}
+
+function escapeRegExp(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function buildWakeVariants(wakePhraseRaw) {
   const parts = String(wakePhraseRaw || "Hey Echo")
     .split(",")
@@ -114,10 +197,22 @@ function buildWakeVariants(wakePhraseRaw) {
 
   const variants = new Set(parts.length ? parts : ["hey echo"]);
   for (const v of Array.from(variants)) {
+    if (v.startsWith("hey ")) {
+      const rest = v.slice(4);
+      variants.add("hay " + rest);
+      variants.add("a " + rest);
+      variants.add("the " + rest);
+      variants.add("they " + rest);
+      variants.add("ok " + rest);
+      variants.add("okay " + rest);
+    }
+  }
+  for (const v of Array.from(variants)) {
     if (/\becho\b/.test(v)) {
       variants.add(v.replace(/\becho\b/g, "eco"));
       variants.add(v.replace(/\becho\b/g, "ekko"));
       variants.add(v.replace(/\becho\b/g, "ecko"));
+      variants.add(v.replace(/\becho\b/g, "etco"));
     }
     if (/\basai\b/.test(v)) {
       variants.add(v.replace(/\basai\b/g, "a s a i"));
@@ -152,12 +247,14 @@ class MacDeckVoiceEngine {
   constructor(options) {
     this.dataDir = options.dataDir;
     this.helperPath = options.helperPath;
+    this.voskScriptPath = options.voskScriptPath || null;
     this.bridge = options.bridge;
     this.onChange = options.onChange || (() => {});
 
     this.settingsPath = path.join(this.dataDir, "voice_settings.json");
     this.piperPythonPath = path.join(this.dataDir, "piper-venv", "bin", "python");
     this.piperVoicesDir = path.join(this.dataDir, "piper-voices");
+    this.voskModelsDir = path.join(this.dataDir, "vosk-models");
 
     this.settings = this._loadSettings();
 
@@ -176,8 +273,10 @@ class MacDeckVoiceEngine {
     this.echoSatellite = null; // { socket, name, ip, via }
 
     this._awakeTimer = null;
+    this._wakeHoldTimer = null;
     this._commandDebounce = null;
     this._pendingCommand = "";
+    this._awakeFinalChunks = [];
     this._handledOffset = 0;
     this._lastRawTranscript = "";
     this._speaking = false;
@@ -471,20 +570,46 @@ class MacDeckVoiceEngine {
     this.start();
   }
 
+  findVoskModelDir() {
+    if (!this.voskScriptPath || !fs.existsSync(this.voskScriptPath)) return null;
+    if (!fs.existsSync(this.piperPythonPath) || !fs.existsSync(this.voskModelsDir)) return null;
+    try {
+      const dirs = [];
+      for (const entry of fs.readdirSync(this.voskModelsDir)) {
+        const full = path.join(this.voskModelsDir, entry);
+        if (fs.statSync(full).isDirectory() && fs.existsSync(path.join(full, "am"))) {
+          dirs.push({ name: entry, full });
+        }
+      }
+      if (!dirs.length) return null;
+      // Prefer larger / lgraph models over tiny small models for far better UK/regional accent accuracy
+      dirs.sort((a, b) => {
+        const score = (n) => (n.includes("0.22") && !n.includes("small") ? 3 : (n.includes("lgraph") ? 2 : (n.includes("small") ? 0 : 1)));
+        return score(b.name) - score(a.name);
+      });
+      return dirs[0].full;
+    } catch (_e) {
+      // Ignore
+    }
+    return null;
+  }
+
   start() {
     if (!this.settings.enabled) return;
     if (this.proc) return;
-    if (!this.helperPath || !fs.existsSync(this.helperPath)) {
-      this.state = "error";
-      this.lastError = "Voice helper binary not found in app bundle.";
-      this.onChange();
-      return;
-    }
 
     const mode = this._desiredHelperMode();
     if (!mode) {
       this.state = "waiting_echo";
       this.lastError = "";
+      this.onChange();
+      return;
+    }
+
+    const voskModel = mode === "pcm" ? this.findVoskModelDir() : null;
+    if (!voskModel && (!this.helperPath || !fs.existsSync(this.helperPath))) {
+      this.state = "error";
+      this.lastError = "Voice recognizer not found in app bundle.";
       this.onChange();
       return;
     }
@@ -497,9 +622,9 @@ class MacDeckVoiceEngine {
     this._lastRawTranscript = "";
     this.onChange();
 
-    const child = spawn(this.helperPath, [this.settings.locale, mode], {
-      stdio: ["pipe", "pipe", "pipe"]
-    });
+    const child = voskModel
+      ? spawn(this.piperPythonPath, [this.voskScriptPath, voskModel], { stdio: ["pipe", "pipe", "pipe"] })
+      : spawn(this.helperPath, [this.settings.locale, mode], { stdio: ["pipe", "pipe", "pipe"] });
     this.proc = child;
 
     let stdoutBuf = "";
@@ -570,6 +695,10 @@ class MacDeckVoiceEngine {
       clearTimeout(this._awakeTimer);
       this._awakeTimer = null;
     }
+    if (this._wakeHoldTimer) {
+      clearTimeout(this._wakeHoldTimer);
+      this._wakeHoldTimer = null;
+    }
     if (this._commandDebounce) {
       clearTimeout(this._commandDebounce);
       this._commandDebounce = null;
@@ -614,12 +743,21 @@ class MacDeckVoiceEngine {
     const voices = this.listPiperVoices();
     const chosen = voices.find((v) => v.id === this.settings.piperVoice) || voices[0];
     if (!chosen) return null;
+    const rate = Number(this.settings.speakRate) || 188;
+    // Map speakRate (default 188 -> 0.82 brisk natural pace; lower = slower, higher = faster)
+    const lengthScale = Math.max(0.65, Math.min(1.25, Number((0.82 * (188 / rate)).toFixed(2))));
     const tmpWav = path.join(os.tmpdir(), "mds_piper_" + crypto.randomBytes(6).toString("hex") + ".wav");
     try {
       const ok = await new Promise((resolve) => {
         const child = spawn(
           this.piperPythonPath,
-          ["-m", "piper", "-m", chosen.modelPath, "--output_file", tmpWav],
+          [
+            "-m", "piper",
+            "-m", chosen.modelPath,
+            "--length-scale", String(lengthScale),
+            "--sentence-silence", "0.14",
+            "--output_file", tmpWav
+          ],
           { stdio: ["pipe", "ignore", "ignore"] }
         );
         const timer = setTimeout(() => {
@@ -820,11 +958,14 @@ class MacDeckVoiceEngine {
     }
   }
 
-  _enterAwake(initialCommand) {
+  _enterAwake(initialCommand, playChime = true) {
     this._clearTimers();
     this.state = "awake";
+    this._awakeFinalChunks = [];
     this._pendingCommand = initialCommand || "";
-    this._playWakeChime();
+    if (playChime) {
+      this._playWakeChime();
+    }
     this.onChange();
 
     if (!initialCommand) {
@@ -832,17 +973,17 @@ class MacDeckVoiceEngine {
       this._lastRawTranscript = "";
       this._sendHelperCmd("ROTATE");
       this._awakeTimer = setTimeout(() => {
-        if (this.state === "awake" && !this._pendingCommand) {
+        if (this.state === "awake" && !this._pendingCommand && this._awakeFinalChunks.length === 0) {
           this.state = this.proc ? "listening" : "off";
           this.onChange();
         }
-      }, 6500);
+      }, 7500);
     } else {
-      this._scheduleCommandExecution(initialCommand);
+      this._scheduleCommandExecution(initialCommand, false);
     }
   }
 
-  _scheduleCommandExecution(cmdText) {
+  _scheduleCommandExecution(cmdText, isFinal = false) {
     this._pendingCommand = cmdText;
     if (this._awakeTimer) {
       clearTimeout(this._awakeTimer);
@@ -851,17 +992,22 @@ class MacDeckVoiceEngine {
     if (this._commandDebounce) {
       clearTimeout(this._commandDebounce);
     }
+    // If phrase is still just a prefix ("open", "please open", "switch to", "set volume to"),
+    // give the user plenty of relaxed breathing room (2.2s) instead of cutting off mid-sentence!
+    const incomplete = isIncompleteCommand(cmdText);
+    const delayMs = incomplete ? 2200 : (isFinal ? 520 : 1250);
     this._commandDebounce = setTimeout(() => {
       const toRun = this._pendingCommand.trim();
       this._pendingCommand = "";
+      this._awakeFinalChunks = [];
       this._commandDebounce = null;
-      if (toRun) {
+      if (toRun && !isOnlyFiller(toRun)) {
         this.executeVoiceCommand(toRun).catch(() => {});
       } else {
         this.state = this.proc ? "listening" : "off";
         this.onChange();
       }
-    }, 950);
+    }, delayMs);
   }
 
   _onTranscript(rawText, isFinal) {
@@ -888,15 +1034,19 @@ class MacDeckVoiceEngine {
         }
       }
       if (cleaned) {
-        this._scheduleCommandExecution(cleaned);
-        if (isFinal && this._commandDebounce) {
-          clearTimeout(this._commandDebounce);
-          this._commandDebounce = null;
+        const combined = this._awakeFinalChunks.length
+          ? (this._awakeFinalChunks.join(" ") + " " + cleaned).trim()
+          : cleaned;
+        if (isFinal) {
+          this._awakeFinalChunks.push(cleaned);
           this._handledOffset = norm.length;
-          const toRun = cleaned;
-          this._pendingCommand = "";
-          this.executeVoiceCommand(toRun).catch(() => {});
         }
+        if (isOnlyFiller(combined)) {
+          // User said a filler like "please" / "can you" — keep waiting calmly for the real command
+          this.onChange();
+          return;
+        }
+        this._scheduleCommandExecution(combined, isFinal);
       }
       this.onChange();
       return;
@@ -908,40 +1058,86 @@ class MacDeckVoiceEngine {
       if (idx !== -1) {
         const afterWake = fresh.slice(idx + v.length).trim();
         if (!afterWake) {
-          this._handledOffset = norm.length;
-          this._enterAwake("");
-        } else {
-          this._handledOffset = norm.length - afterWake.length;
-          this._enterAwake(afterWake);
-          if (isFinal && this._commandDebounce) {
-            clearTimeout(this._commandDebounce);
-            this._commandDebounce = null;
+          if (isFinal) {
+            // User finished saying just the wake phrase ("Hey Echo") — chime & wait for command
             this._handledOffset = norm.length;
-            this._pendingCommand = "";
-            this.executeVoiceCommand(afterWake).catch(() => {});
+            this._enterAwake("", true);
+          } else if (!this._wakeHoldTimer) {
+            // Wait briefly in case user is speaking a one-shot command ("Hey Echo, please open Safari")
+            // without cutting off their microphone with a mid-sentence wake chime or ROTATE
+            this._wakeHoldTimer = setTimeout(() => {
+              this._wakeHoldTimer = null;
+              if (this.state === "listening") {
+                this._handledOffset = this._lastRawTranscript.length;
+                this._enterAwake("", true);
+              }
+            }, 620);
+          }
+          this.onChange();
+        } else {
+          if (this._wakeHoldTimer) {
+            clearTimeout(this._wakeHoldTimer);
+            this._wakeHoldTimer = null;
+          }
+          if (isOnlyFiller(afterWake)) {
+            // User said "Hey Echo please..." — enter awake silently without resetting mic!
+            this._handledOffset = isFinal ? norm.length : (norm.length - afterWake.length);
+            this._awakeFinalChunks = isFinal ? [afterWake] : [];
+            this.state = "awake";
+            this._awakeTimer = setTimeout(() => {
+              if (this.state === "awake" && !this._pendingCommand) {
+                this.state = this.proc ? "listening" : "off";
+                this.onChange();
+              }
+            }, 7500);
+            this.onChange();
+            return;
+          }
+          // One-shot command right after wake word: skip wake chime so Echo mic isn't paused mid-sentence
+          this._handledOffset = isFinal ? norm.length : (norm.length - afterWake.length);
+          this._enterAwake(afterWake, false);
+          if (isFinal) {
+            this._awakeFinalChunks = [afterWake];
+            this._scheduleCommandExecution(afterWake, true);
           }
         }
         return;
       }
     }
+    // Emit live heard text to Studio UI even while waiting for wake word
+    this.onChange();
   }
 
   _findMatchingTile(query) {
     const cfg = this.bridge && this.bridge.config;
     if (!cfg || !cfg.pages) return null;
-    const normQuery = normalizeSpeech(query);
+    const normQuery = normalizeSpeech(query).replace(/^(the|my)\s+/, "").replace(/\s+(app|application|button|tile)$/, "").trim();
     if (!normQuery) return null;
+    const aliased = APP_ALIASES[normQuery] ? normalizeSpeech(APP_ALIASES[normQuery]) : null;
 
     let best = null;
+    let bestScore = 0;
     for (const [pageName, buttons] of Object.entries(cfg.pages)) {
       for (const btn of buttons || []) {
         const lbl = normalizeSpeech(btn.label || "");
         if (!lbl) continue;
-        if (lbl === normQuery) {
+        if (lbl === normQuery || (aliased && lbl === aliased)) {
           return { pageName, btn };
         }
-        if (normQuery.length >= 3 && (lbl.includes(normQuery) || normQuery.includes(lbl))) {
-          if (!best || lbl.length < normalizeSpeech(best.btn.label).length) {
+        if (normQuery.length >= 3 && lbl.length >= 3) {
+          const reLbl = new RegExp("\\b" + escapeRegExp(lbl) + "\\b");
+          const reQuery = new RegExp("\\b" + escapeRegExp(normQuery) + "\\b");
+          if (reLbl.test(normQuery) || reQuery.test(lbl) || (aliased && (lbl.includes(aliased) || aliased.includes(lbl)))) {
+            const sc = 0.92 + Math.min(0.07, lbl.length / 200);
+            if (sc > bestScore) {
+              bestScore = sc;
+              best = { pageName, btn };
+            }
+            continue;
+          }
+          const sim = Math.max(fuzzySimilarity(normQuery, lbl), aliased ? fuzzySimilarity(aliased, lbl) : 0);
+          if (sim >= 0.68 && sim > bestScore) {
+            bestScore = sim;
             best = { pageName, btn };
           }
         }
@@ -970,6 +1166,18 @@ class MacDeckVoiceEngine {
     if (q.length >= 3) {
       const contains = apps.find((a) => normalizeSpeech(a).includes(q));
       if (contains) return contains;
+      // Fuzzy fallback for British/regional pronunciation variants
+      let bestApp = null;
+      let bestSim = 0;
+      for (const a of apps) {
+        const cleanA = a.replace(/^Adobe\s+/i, "");
+        const sim = Math.max(fuzzySimilarity(q, a), fuzzySimilarity(q, cleanA));
+        if (sim >= 0.72 && sim > bestSim) {
+          bestSim = sim;
+          bestApp = a;
+        }
+      }
+      if (bestApp) return bestApp;
     }
     return null;
   }
@@ -984,12 +1192,23 @@ class MacDeckVoiceEngine {
     const exact = pages.find((p) => normalizeSpeech(p) === q);
     if (exact) return exact;
     const partial = pages.find((p) => normalizeSpeech(p).includes(q) || q.includes(normalizeSpeech(p)));
-    return partial || null;
+    if (partial) return partial;
+    let bestPage = null;
+    let bestSim = 0;
+    for (const p of pages) {
+      const sim = fuzzySimilarity(q, p);
+      if (sim >= 0.65 && sim > bestSim) {
+        bestSim = sim;
+        bestPage = p;
+      }
+    }
+    return bestPage;
   }
 
   async executeVoiceCommand(rawCommand) {
     this._clearTimers();
-    const cmd = normalizeSpeech(rawCommand);
+    const rawNorm = normalizeSpeech(rawCommand);
+    const cmd = stripPoliteFillers(rawNorm);
     if (!cmd) {
       this.state = this.proc ? "listening" : "off";
       this.onChange();
@@ -1000,13 +1219,13 @@ class MacDeckVoiceEngine {
     let reply = "";
     let actionSummary = "";
 
-    if (/^(hello|hi|hey|are you there)$/.test(cmd)) {
+    if (/^(hello|hi|hey|are you there|good morning|good afternoon|good evening)$/.test(cmd)) {
       reply = "Hello! I'm right here on your Echo Show and ready to help.";
       actionSummary = "Greeting";
-    } else if (/^(thank you|thanks|cheers)$/.test(cmd)) {
+    } else if (/^(thank you|thanks|cheers)$/.test(rawNorm)) {
       reply = "You're welcome!";
       actionSummary = "Ack";
-    } else if (/(what time is it|whats the time|tell me the time|^time$)/.test(cmd)) {
+    } else if (/(what time is it|whats the time|tell me the time|more time is it|what time|^time$)/.test(cmd)) {
       const now = new Date();
       const timeStr = now.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" });
       reply = "It is " + timeStr + ".";
@@ -1021,31 +1240,31 @@ class MacDeckVoiceEngine {
       reply = `CPU is at ${stats.cpuPct} percent, and memory is at ${stats.ramPct} percent.`;
       actionSummary = `Stats (CPU ${stats.cpuPct}%, RAM ${stats.ramPct}%)`;
     } else if (/^(type|dictate|write)\s+(.+)$/.test(cmd)) {
-      const textToType = rawCommand.replace(/^(type|dictate|write)\s+/i, "").trim();
+      const textToType = cmd.replace(/^(type|dictate|write)\s+/i, "").trim();
       const res = await this.bridge._execSnippet({ text: textToType, pressEnter: false });
       reply = res.ok ? "Typed." : "Please grant Accessibility permission for typing.";
       actionSummary = res.ok ? "Dictated text" : "Accessibility needed";
-    } else if (/^(search for|search|google)\s+(.+)$/.test(cmd)) {
-      const query = rawCommand.replace(/^(search for|search|google)\s+/i, "").trim();
+    } else if (/^(search for|search|google|look up)\s+(.+)$/.test(cmd)) {
+      const query = cmd.replace(/^(search for|search|google|look up)\s+/i, "").trim();
       const searchUrl = "https://www.google.com/search?q=" + encodeURIComponent(query);
       execFile("/usr/bin/open", [searchUrl], () => {});
       reply = "Searching for " + query + ".";
       actionSummary = "Web search: " + query;
-    } else if (/^(set )?volume( to)? (\d{1,3})(\s*percent)?$/.test(cmd)) {
-      const m = /^(set )?volume( to)? (\d{1,3})/.exec(cmd);
-      const lvl = Math.max(0, Math.min(100, Number.parseInt(m[3], 10)));
+    } else if (/^(set )?(the )?volume( to)? (\d{1,3})(\s*percent)?$/.test(cmd)) {
+      const m = /^(set )?(the )?volume( to)? (\d{1,3})/.exec(cmd);
+      const lvl = Math.max(0, Math.min(100, Number.parseInt(m[4], 10)));
       execFile("/usr/bin/osascript", ["-e", `set volume output muted false\nset volume output volume ${lvl}`], () => {});
       reply = `Volume set to ${lvl} percent.`;
       actionSummary = `Volume ${lvl}%`;
-    } else if (/^(mute|unmute|toggle mute|mute volume|mute sound)$/.test(cmd)) {
+    } else if (/^(mute|unmute|toggle mute|mute volume|mute sound|mute the sound|mute audio)$/.test(cmd)) {
       await this.bridge._execSingleAction({ type: "media", cmd: "mute" }, this.bridge.config.default_page);
       reply = "Toggled mute.";
       actionSummary = "Mute toggled";
-    } else if (/^(volume up|louder|turn it up|turn volume up|increase volume)$/.test(cmd)) {
+    } else if (/^(volume up|louder|turn it up|turn the volume up|turn volume up|increase volume|increase the volume)$/.test(cmd)) {
       await this.bridge._execSingleAction({ type: "media", cmd: "vol_up" }, this.bridge.config.default_page);
       reply = "Volume up.";
       actionSummary = "Volume up";
-    } else if (/^(volume down|quieter|turn it down|turn volume down|decrease volume|lower volume)$/.test(cmd)) {
+    } else if (/^(volume down|quieter|turn it down|turn the volume down|turn volume down|decrease volume|lower volume|lower the volume)$/.test(cmd)) {
       await this.bridge._execSingleAction({ type: "media", cmd: "vol_down" }, this.bridge.config.default_page);
       reply = "Volume down.";
       actionSummary = "Volume down";
@@ -1069,7 +1288,7 @@ class MacDeckVoiceEngine {
       await this.bridge._execSingleAction({ type: "media", cmd: "mission_control" }, this.bridge.config.default_page);
       reply = "Opening Mission Control.";
       actionSummary = "Mission Control";
-    } else if (/^(sleep display|sleep screen|turn off screen|display sleep)$/.test(cmd)) {
+    } else if (/^(sleep display|sleep screen|turn off screen|turn off the screen|display sleep)$/.test(cmd)) {
       await this.bridge._execSingleAction({ type: "media", cmd: "sleep_display" }, this.bridge.config.default_page);
       reply = "Putting display to sleep.";
       actionSummary = "Sleep display";
@@ -1097,22 +1316,26 @@ class MacDeckVoiceEngine {
       }
     }
 
-    if (!reply) {
-      const stripped = cmd.replace(/^(open|launch|start|run|trigger|press|tap)\s+/, "").trim();
-      const tileMatch = this._findMatchingTile(stripped);
+    const strippedTarget = cmd
+      .replace(/^(open up|open|launch|start|run|trigger|press|tap|load|bring up|fire up|show me|show|switch to|go to|visit)\s+/, "")
+      .replace(/^(the|my)\s+/, "")
+      .replace(/\s+(app|application|browser|window|button|tile)$/, "")
+      .trim();
+
+    if (!reply && strippedTarget) {
+      const tileMatch = this._findMatchingTile(strippedTarget);
       if (tileMatch) {
         const res = await this.bridge.executeAction(tileMatch.btn, tileMatch.pageName);
         if (res.nextPage && res.nextPage !== tileMatch.pageName) {
           this.bridge.broadcastDeckUpdate(res.nextPage);
         }
-        reply = res.warning || `Running ${tileMatch.btn.label}.`;
+        reply = res.warning || `Opening ${tileMatch.btn.label}.`;
         actionSummary = `Tile: ${tileMatch.btn.label} (${tileMatch.pageName})`;
       }
     }
 
-    if (!reply) {
-      const appQuery = cmd.replace(/^(open|launch|start|switch to)\s+/, "").trim();
-      const matchedApp = this._findMatchingApp(appQuery);
+    if (!reply && strippedTarget) {
+      const matchedApp = this._findMatchingApp(strippedTarget);
       if (matchedApp) {
         const resolved = resolveAppPath(matchedApp);
         if (resolved) {
@@ -1124,9 +1347,8 @@ class MacDeckVoiceEngine {
       }
     }
 
-    if (!reply) {
-      const siteQuery = cmd.replace(/^(open|go to|launch|visit)\s+/, "").trim();
-      const site = QUICK_SITES[siteQuery];
+    if (!reply && strippedTarget) {
+      const site = QUICK_SITES[strippedTarget];
       if (site) {
         execFile("/usr/bin/open", [site.url], () => {});
         reply = `Opening ${site.label}.`;
@@ -1135,7 +1357,10 @@ class MacDeckVoiceEngine {
     }
 
     if (!reply) {
-      reply = `Sorry, I didn't catch that command.`;
+      const shortHeard = rawCommand.trim().slice(0, 40);
+      reply = shortHeard
+        ? `I heard ${shortHeard}, but didn't find a matching command.`
+        : `Sorry, I didn't catch that command.`;
       actionSummary = "Unrecognized: " + rawCommand;
     }
 

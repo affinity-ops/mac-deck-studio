@@ -1,7 +1,7 @@
 {
   "name": "mac-deck-studio",
   "productName": "Mac Deck Studio",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Free macOS Macro Deck Protocol 2 Bridge & Visual Studio Editor — Created by Patrick Matthews at Affinity Smart AI (ASAI)",
   "author": "Patrick Matthews (Affinity Smart AI - https://affinitysmartai.co.uk)",
   "homepage": "https://affinitysmartai.co.uk",
@@ -46,6 +46,10 @@
       {
         "from": "assets/mac-deck-voice",
         "to": "mac-deck-voice"
+      },
+      {
+        "from": "assets/vosk_recognizer.py",
+        "to": "vosk_recognizer.py"
       }
     ],
     "dmg": {

@@ -4,3 +4,4 @@ dist/
 *.log
 android-voice/build/
 android-voice/*.keystore
+android-voice/*.idsig

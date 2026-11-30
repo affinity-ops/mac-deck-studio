@@ -448,6 +448,7 @@ if (!gotSingleInstanceLock) {
     voiceEngine = new MacDeckVoiceEngine({
       dataDir: app.getPath("userData"),
       helperPath: getResourcePath("mac-deck-voice"),
+      voskScriptPath: getResourcePath("vosk_recognizer.py"),
       bridge,
       onChange: () => pushVoiceStatusToRenderer()
     });
