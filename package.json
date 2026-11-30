@@ -1,7 +1,7 @@
 {
   "name": "mac-deck-studio",
   "productName": "Mac Deck Studio",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Free macOS Macro Deck Protocol 2 Bridge & Visual Studio Editor — Created by Patrick Matthews at Affinity Smart AI (ASAI)",
   "author": "Patrick Matthews (Affinity Smart AI - https://affinitysmartai.co.uk)",
   "homepage": "https://affinitysmartai.co.uk",
@@ -31,6 +31,7 @@
     "files": [
       "src/**/*",
       "assets/**/*",
+      "!assets/mac-deck-voice",
       "package.json"
     ],
     "extraResources": [
@@ -41,6 +42,10 @@
       {
         "from": "assets/default_deck_config.json",
         "to": "default_deck_config.json"
+      },
+      {
+        "from": "assets/mac-deck-voice",
+        "to": "mac-deck-voice"
       }
     ],
     "dmg": {
@@ -51,6 +56,10 @@
       "category": "public.app-category.utilities",
       "icon": "build/icon.icns",
       "identity": null,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Mac Deck Studio uses your microphone to listen for your custom wake word (e.g. Hey Echo) and execute voice commands on your Mac.",
+        "NSSpeechRecognitionUsageDescription": "Mac Deck Studio uses on-device Apple Speech Recognition to understand your wake word and voice commands locally."
+      },
       "target": [
         {
           "target": "dmg",

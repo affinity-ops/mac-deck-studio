@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, session, shell, Tray } = require("electron");
 const { MacroDeckBridgeServer, listInstalledApps, listMacShortcuts, PAGES_MENU_ID } = require("./bridge-server");
+const { MacDeckVoiceEngine } = require("./voice-engine");
 
 const ASAI_WEBSITE_URL = "https://affinitysmartai.co.uk";
 const GITHUB_RELEASES_API = "https://api.github.com/repos/affinity-ops/mac-deck-studio/releases/latest";
@@ -24,6 +25,7 @@ function isNewerSemver(latestRaw, currentRaw) {
 let mainWindow = null;
 let tray = null;
 let bridge = null;
+let voiceEngine = null;
 let isQuitting = false;
 
 function getResourcePath(filename) {
@@ -60,6 +62,8 @@ function updateTrayMenu() {
     : `Waiting for Echo (${status.bridgeHost}:${status.bridgePort})`;
 
   const loginEnabled = Boolean(app.getLoginItemSettings().openAtLogin);
+  const voiceStatus = voiceEngine ? voiceEngine.getStatus() : null;
+  const voiceWake = voiceStatus ? voiceStatus.wakePhrase.split(",")[0].trim() : "Hey Echo";
 
   const menu = Menu.buildFromTemplate([
     { label: statusLabel, enabled: false },
@@ -72,6 +76,23 @@ function updateTrayMenu() {
       label: "Show All Pages Menu on Echo",
       enabled: connected,
       click: () => bridge.broadcastDeckUpdate(PAGES_MENU_ID)
+    },
+    { type: "separator" },
+    {
+      label: `Voice Assistant ("${voiceWake}")`,
+      type: "checkbox",
+      checked: Boolean(voiceStatus && voiceStatus.enabled),
+      click: (item) => {
+        if (voiceEngine) {
+          voiceEngine.saveSettings({ enabled: item.checked });
+        }
+      }
+    },
+    {
+      label: "Listen Now (Push to Talk)",
+      click: () => {
+        if (voiceEngine) voiceEngine.triggerPushToTalk();
+      }
     },
     { type: "separator" },
     {
@@ -109,6 +130,13 @@ function updateTrayMenu() {
   ]);
   tray.setContextMenu(menu);
   tray.setToolTip(`Mac Deck Studio — ${statusLabel}`);
+}
+
+function pushVoiceStatusToRenderer() {
+  updateTrayMenu();
+  if (mainWindow && !mainWindow.isDestroyed() && voiceEngine) {
+    mainWindow.webContents.send("studio:voiceStatus", voiceEngine.getStatus());
+  }
 }
 
 function pushStatusToRenderer() {
@@ -313,6 +341,40 @@ function registerIpc() {
     pushStatusToRenderer();
     return { canceled: false, ...imported };
   });
+
+  ipcMain.handle("studio:getVoiceSettings", async () => voiceEngine.getSettings());
+
+  ipcMain.handle("studio:saveVoiceSettings", async (_event, nextSettings) => {
+    const saved = await voiceEngine.saveSettings(nextSettings);
+    pushVoiceStatusToRenderer();
+    return saved;
+  });
+
+  ipcMain.handle("studio:getVoiceStatus", async () => voiceEngine.getStatus());
+
+  ipcMain.handle("studio:voiceListenNow", async () => voiceEngine.triggerPushToTalk());
+
+  ipcMain.handle("studio:voiceTestSpeak", async () => {
+    const wake = voiceEngine.settings.wakePhrase.split(",")[0].trim() || "Hey Echo";
+    await voiceEngine.speak(`Hello! I am ready and listening for ${wake}.`, true);
+    return { ok: true };
+  });
+
+  ipcMain.handle("studio:voiceRunText", async (_event, text) => {
+    const clean = String(text || "").trim().slice(0, 240);
+    if (!clean) throw new Error("Enter a command to test");
+    return voiceEngine.executeVoiceCommand(clean);
+  });
+
+  ipcMain.handle("studio:openMicSettings", async () => {
+    await shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone");
+    return { ok: true };
+  });
+
+  ipcMain.handle("studio:openSpeechSettings", async () => {
+    await shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition");
+    return { ok: true };
+  });
 }
 
 function setupAppMenu() {
@@ -377,13 +439,27 @@ if (!gotSingleInstanceLock) {
       renderScriptPath: getResourcePath("render_tiles.js"),
       defaultConfigPath: getResourcePath("default_deck_config.json"),
       initialAllowedIp: null,
-      onChange: () => pushStatusToRenderer()
+      onChange: () => pushStatusToRenderer(),
+      onVoiceTrigger: () => {
+        if (voiceEngine) voiceEngine.triggerPushToTalk();
+      }
+    });
+
+    voiceEngine = new MacDeckVoiceEngine({
+      dataDir: app.getPath("userData"),
+      helperPath: getResourcePath("mac-deck-voice"),
+      bridge,
+      onChange: () => pushVoiceStatusToRenderer()
     });
 
     try {
       await bridge.start();
     } catch (err) {
       console.error("Failed to start Macro Deck Bridge:", err);
+    }
+
+    if (voiceEngine.settings.enabled) {
+      voiceEngine.start();
     }
 
     setupAppMenu();
@@ -397,6 +473,9 @@ if (!gotSingleInstanceLock) {
 
   app.on("before-quit", async () => {
     isQuitting = true;
+    if (voiceEngine) {
+      voiceEngine.stop();
+    }
     if (bridge) {
       await bridge.stop();
     }

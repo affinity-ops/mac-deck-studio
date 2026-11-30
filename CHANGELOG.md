@@ -5,6 +5,19 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.5.0] — 2026-11-30
+
+### Added
+- **Built-in Voice Assistant & Customizable Wake Word (`Hey Echo`):**
+  - Ships a 140 KB universal (`x86_64` + `arm64`) native macOS speech helper (`mac-deck-voice`) powered by Apple's on-device `SFSpeechRecognizer` + `AVAudioEngine` — zero API keys, zero cloud latency, and zero model downloads.
+  - **Custom Wake Name:** Defaults to **`Hey Echo`** and can be renamed to anything right inside the **Voice** panel in Mac Deck Studio (supports comma-separated aliases like `Hey Echo, Hey ASAI`).
+  - **One-Shot & Two-Step Listening:** Say *"Hey Echo, open Photoshop"* in one breath, or say *"Hey Echo"* → wake chime → speak your command.
+  - **Spoken Replies & Echo Suppression:** Speaks confirmations aloud using native macOS voices (defaulting to British English `Daniel`, selectable in Studio) and automatically pauses recognition while speaking to prevent self-triggering.
+  - **Full Voice Command Router:** Open any installed Mac app, trigger any tile/routine/shortcut/webhook on your deck, switch Echo Show 5 pages, control playback & exact volume (`"set volume to 50"`), dictate text (`"type ..."`), search Google, and ask for the time, date, or Mac CPU/RAM stats.
+  - **Push-to-Talk Tile (`voice_listen`) & Tray Toggle:** Drop a **Push to Talk** tile onto your Echo Show 5 or trigger **Listen Now** from the Menu Bar Tray or Voice panel.
+
+---
+
 ## [1.4.1] — 2026-11-30
 
 ### Added

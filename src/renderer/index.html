@@ -24,6 +24,10 @@
 
       <div class="topbar-right">
         <span class="last-event" id="lastEvent">Ready</span>
+        <button type="button" class="btn btn-secondary" id="btnVoice" title="Configure Wake Word & Voice Assistant">
+          <span class="voice-dot" id="voiceDot"></span>
+          <span id="voiceBtnLabel">Voice</span>
+        </button>
         <button type="button" class="btn btn-ghost" id="btnAbout">About</button>
         <button type="button" class="btn btn-secondary" id="btnSettings">Settings</button>
         <button type="button" class="btn btn-secondary" id="btnShowOnEcho" title="Switch Echo Show 5 to the currently selected page">
@@ -311,6 +315,96 @@
     </div>
   </div>
 
+  <!-- Voice Assistant Modal -->
+  <div class="modal-backdrop hidden" id="voiceBackdrop" role="dialog" aria-modal="true" aria-labelledby="voiceTitle">
+    <div class="modal-sheet modal-sheet-wide">
+      <div class="modal-header">
+        <h2 class="modal-title" id="voiceTitle">Voice Assistant &amp; Wake Word</h2>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCloseVoice">Close</button>
+      </div>
+      <div class="modal-body">
+        <div class="voice-status-box" id="voiceStatusBox">
+          <div class="voice-status-row">
+            <span class="voice-dot" id="voiceModalDot"></span>
+            <strong id="voiceModalState">Voice Assistant is Off</strong>
+          </div>
+          <div class="voice-transcript-line" id="voiceTranscriptLine">Enable below and say "Hey Echo, open Safari" to control your Mac hands-free.</div>
+          <div class="voice-error-box hidden" id="voiceErrorBox">
+            <span id="voiceErrorText"></span>
+            <div class="voice-perm-btns">
+              <button type="button" class="link-btn" id="btnOpenMicSettings">Microphone Settings</button>
+              <button type="button" class="link-btn" id="btnOpenSpeechSettings">Speech Recognition Settings</button>
+            </div>
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="voiceEnabledCheck">
+          <span>Enable hands-free Voice Assistant on this Mac</span>
+        </label>
+
+        <div class="field-group">
+          <label class="field-label" for="voiceWakeInput">Custom Wake Word (comma-separated for multiple names)</label>
+          <input type="text" id="voiceWakeInput" class="input" maxlength="64" placeholder="Hey Echo" autocomplete="off">
+          <span class="field-hint">Default: "Hey Echo". Try "Hey Echo, Hey ASAI" or any name you like.</span>
+        </div>
+
+        <div class="voice-two-col">
+          <div class="field-group">
+            <label class="field-label" for="voiceNameSelect">Reply Voice</label>
+            <select id="voiceNameSelect" class="input"></select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="voiceLocaleSelect">Recognition Accent</label>
+            <select id="voiceLocaleSelect" class="input"></select>
+          </div>
+        </div>
+
+        <div class="voice-two-col">
+          <label class="checkbox-row">
+            <input type="checkbox" id="voiceReplyCheck">
+            <span>Speak replies aloud</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="voiceChimeCheck">
+            <span>Play wake chime</span>
+          </label>
+        </div>
+
+        <div class="voice-test-row">
+          <button type="button" class="btn btn-secondary" id="btnVoiceListenNow">Listen Now</button>
+          <button type="button" class="btn btn-secondary" id="btnVoiceTestSpeak">Test Voice Reply</button>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="voiceTestCommandInput">Test a Command (without speaking)</label>
+          <div class="move-row">
+            <input type="text" id="voiceTestCommandInput" class="input" placeholder="e.g. open Safari, what time is it, switch to dev" autocomplete="off">
+            <button type="button" class="btn btn-secondary" id="btnVoiceRunText">Run</button>
+          </div>
+        </div>
+
+        <div class="voice-examples">
+          <div class="voice-examples-title">What you can say after your wake word:</div>
+          <div class="voice-examples-grid">
+            <span>"open Photoshop / Chrome / Spotify"</span>
+            <span>"switch to dev / emails / all pages"</span>
+            <span>"play / pause / next track / mute"</span>
+            <span>"set volume to 50 / volume up"</span>
+            <span>"type Hello from my desk" (dictate)</span>
+            <span>"search for weather today"</span>
+            <span>"what time is it / system stats"</span>
+            <span>Any tile name on your deck!</span>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btnCancelVoice">Cancel</button>
+        <button type="button" class="btn btn-primary" id="btnSaveVoice">Save Voice Settings</button>
+      </div>
+    </div>
+  </div>
+
   <!-- About Modal -->
   <div class="modal-backdrop hidden" id="aboutBackdrop" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
     <div class="modal-sheet">
@@ -323,7 +417,7 @@
           <div class="about-icon" id="aboutIcon" aria-hidden="true"></div>
           <div>
             <h3 class="about-name">Mac Deck Studio</h3>
-            <p class="about-version">Version 1.4.1 · Free &amp; Open Source (MIT)</p>
+            <p class="about-version">Version 1.5.0 · Free &amp; Open Source (MIT)</p>
           </div>
         </div>
         <p class="about-copy">

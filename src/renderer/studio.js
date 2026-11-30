@@ -46,6 +46,9 @@
     statusText: document.getElementById("statusText"),
     btnUpdateAvailable: document.getElementById("btnUpdateAvailable"),
     lastEvent: document.getElementById("lastEvent"),
+    btnVoice: document.getElementById("btnVoice"),
+    voiceDot: document.getElementById("voiceDot"),
+    voiceBtnLabel: document.getElementById("voiceBtnLabel"),
     bridgeEndpoint: document.getElementById("bridgeEndpoint"),
     btnAbout: document.getElementById("btnAbout"),
     btnFooterAbout: document.getElementById("btnFooterAbout"),
@@ -139,6 +142,27 @@
     btnCloseAbout: document.getElementById("btnCloseAbout"),
     btnDismissAbout: document.getElementById("btnDismissAbout"),
     btnVisitAsai: document.getElementById("btnVisitAsai"),
+    voiceBackdrop: document.getElementById("voiceBackdrop"),
+    btnCloseVoice: document.getElementById("btnCloseVoice"),
+    btnCancelVoice: document.getElementById("btnCancelVoice"),
+    btnSaveVoice: document.getElementById("btnSaveVoice"),
+    voiceModalDot: document.getElementById("voiceModalDot"),
+    voiceModalState: document.getElementById("voiceModalState"),
+    voiceTranscriptLine: document.getElementById("voiceTranscriptLine"),
+    voiceErrorBox: document.getElementById("voiceErrorBox"),
+    voiceErrorText: document.getElementById("voiceErrorText"),
+    btnOpenMicSettings: document.getElementById("btnOpenMicSettings"),
+    btnOpenSpeechSettings: document.getElementById("btnOpenSpeechSettings"),
+    voiceEnabledCheck: document.getElementById("voiceEnabledCheck"),
+    voiceWakeInput: document.getElementById("voiceWakeInput"),
+    voiceNameSelect: document.getElementById("voiceNameSelect"),
+    voiceLocaleSelect: document.getElementById("voiceLocaleSelect"),
+    voiceReplyCheck: document.getElementById("voiceReplyCheck"),
+    voiceChimeCheck: document.getElementById("voiceChimeCheck"),
+    btnVoiceListenNow: document.getElementById("btnVoiceListenNow"),
+    btnVoiceTestSpeak: document.getElementById("btnVoiceTestSpeak"),
+    voiceTestCommandInput: document.getElementById("voiceTestCommandInput"),
+    btnVoiceRunText: document.getElementById("btnVoiceRunText"),
     tileContextMenu: document.getElementById("tileContextMenu"),
     ctxDuplicateTile: document.getElementById("ctxDuplicateTile"),
     ctxRemoveTile: document.getElementById("ctxRemoveTile"),
@@ -1324,6 +1348,86 @@
     els.settingsBackdrop.classList.add("hidden");
   }
 
+  function applyVoiceStatus(vs) {
+    if (!vs) return;
+    const st = vs.state || "off";
+    const primaryWake = String(vs.wakePhrase || "Hey Echo").split(",")[0].trim() || "Hey Echo";
+    els.voiceDot.className = "voice-dot" + (st !== "off" ? " " + st : "");
+    els.voiceModalDot.className = "voice-dot" + (st !== "off" ? " " + st : "");
+
+    if (st === "awake") {
+      els.voiceBtnLabel.textContent = "Listening...";
+      els.voiceModalState.textContent = "Awake — speak your command now!";
+    } else if (st === "speaking") {
+      els.voiceBtnLabel.textContent = "Speaking...";
+      els.voiceModalState.textContent = "Speaking reply...";
+    } else if (st === "listening") {
+      els.voiceBtnLabel.textContent = "Voice · " + primaryWake;
+      els.voiceModalState.textContent =
+        "Listening" + (vs.onDevice ? " on-device" : "") + " (" + (vs.locale || "en_GB") + ') for "' + primaryWake + '"';
+    } else if (st === "starting") {
+      els.voiceBtnLabel.textContent = "Voice...";
+      els.voiceModalState.textContent = "Starting speech recognizer...";
+    } else if (st === "error") {
+      els.voiceBtnLabel.textContent = "Voice !";
+      els.voiceModalState.textContent = "Voice permission or setup required";
+    } else {
+      els.voiceBtnLabel.textContent = "Voice";
+      els.voiceModalState.textContent = "Voice Assistant is Off";
+    }
+
+    if (vs.lastError) {
+      els.voiceErrorText.textContent = vs.lastError;
+      els.voiceErrorBox.classList.remove("hidden");
+    } else {
+      els.voiceErrorBox.classList.add("hidden");
+    }
+
+    if (vs.lastHeard || vs.lastReply) {
+      const parts = [];
+      if (vs.lastHeard) parts.push('Heard: "' + vs.lastHeard + '"');
+      if (vs.lastReply) parts.push('Reply: "' + vs.lastReply + '"');
+      els.voiceTranscriptLine.textContent = parts.join(" · ");
+    } else {
+      els.voiceTranscriptLine.textContent =
+        'Say "' + primaryWake + ', open Safari" or "' + primaryWake + ', switch to dev" to control your Mac hands-free.';
+    }
+  }
+
+  async function openVoiceModal() {
+    if (!api.getVoiceSettings) return;
+    const [vs, status] = await Promise.all([api.getVoiceSettings(), api.getVoiceStatus()]);
+    els.voiceEnabledCheck.checked = Boolean(vs.enabled);
+    els.voiceWakeInput.value = vs.wakePhrase || "Hey Echo";
+    els.voiceReplyCheck.checked = vs.replyEnabled !== false;
+    els.voiceChimeCheck.checked = vs.chimeEnabled !== false;
+
+    els.voiceNameSelect.replaceChildren();
+    for (const v of vs.availableVoices || []) {
+      const opt = document.createElement("option");
+      opt.value = v.id;
+      opt.textContent = v.label;
+      if (v.id === vs.voiceName) opt.selected = true;
+      els.voiceNameSelect.appendChild(opt);
+    }
+
+    els.voiceLocaleSelect.replaceChildren();
+    for (const loc of vs.availableLocales || []) {
+      const opt = document.createElement("option");
+      opt.value = loc.id;
+      opt.textContent = loc.label;
+      if (loc.id === vs.locale) opt.selected = true;
+      els.voiceLocaleSelect.appendChild(opt);
+    }
+
+    applyVoiceStatus(status);
+    els.voiceBackdrop.classList.remove("hidden");
+  }
+
+  function closeVoiceModal() {
+    els.voiceBackdrop.classList.add("hidden");
+  }
+
   function openAboutModal() {
     els.aboutBackdrop.classList.remove("hidden");
   }
@@ -1796,6 +1900,72 @@
       api.openWebsite();
     });
 
+    els.btnVoice.addEventListener("click", openVoiceModal);
+    els.btnCloseVoice.addEventListener("click", closeVoiceModal);
+    els.btnCancelVoice.addEventListener("click", closeVoiceModal);
+    els.voiceBackdrop.addEventListener("click", (ev) => {
+      if (ev.target === els.voiceBackdrop) closeVoiceModal();
+    });
+    els.btnOpenMicSettings.addEventListener("click", () => api.openMicSettings());
+    els.btnOpenSpeechSettings.addEventListener("click", () => api.openSpeechSettings());
+
+    els.btnSaveVoice.addEventListener("click", async () => {
+      const wake = els.voiceWakeInput.value.trim() || "Hey Echo";
+      try {
+        await api.saveVoiceSettings({
+          enabled: els.voiceEnabledCheck.checked,
+          wakePhrase: wake,
+          voiceName: els.voiceNameSelect.value,
+          locale: els.voiceLocaleSelect.value,
+          replyEnabled: els.voiceReplyCheck.checked,
+          chimeEnabled: els.voiceChimeCheck.checked
+        });
+        closeVoiceModal();
+        showToast(els.voiceEnabledCheck.checked ? 'Voice Assistant listening for "' + wake + '"' : "Voice Assistant turned off");
+      } catch (err) {
+        showToast(err.message || "Could not save voice settings", true);
+      }
+    });
+
+    els.btnVoiceListenNow.addEventListener("click", async () => {
+      try {
+        await api.voiceListenNow();
+        els.voiceEnabledCheck.checked = true;
+        showToast("Listening for your command now...");
+      } catch (err) {
+        showToast(err.message || "Could not start listening", true);
+      }
+    });
+
+    els.btnVoiceTestSpeak.addEventListener("click", async () => {
+      try {
+        await api.saveVoiceSettings({
+          voiceName: els.voiceNameSelect.value,
+          wakePhrase: els.voiceWakeInput.value.trim() || "Hey Echo"
+        });
+        await api.voiceTestSpeak();
+      } catch (err) {
+        showToast(err.message || "Could not speak test phrase", true);
+      }
+    });
+
+    async function runVoiceTestText() {
+      const txt = els.voiceTestCommandInput.value.trim();
+      if (!txt) return;
+      try {
+        const res = await api.voiceRunText(txt);
+        els.voiceTestCommandInput.value = "";
+        showToast(res.reply || "Command executed");
+      } catch (err) {
+        showToast(err.message || "Command failed", true);
+      }
+    }
+
+    els.btnVoiceRunText.addEventListener("click", runVoiceTestText);
+    els.voiceTestCommandInput.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") runVoiceTestText();
+    });
+
     els.btnSaveSettings.addEventListener("click", async () => {
       const ips = els.settingsAllowedIps.value.split(",").map((s) => s.trim()).filter(Boolean);
       const port = Number.parseInt(els.settingsPort.value, 10);
@@ -1868,7 +2038,10 @@
         return;
       }
       if (!isTyping && (ev.key === "Backspace" || ev.key === "Delete")) {
-        const modalOpen = !els.settingsBackdrop.classList.contains("hidden") || !els.aboutBackdrop.classList.contains("hidden");
+        const modalOpen =
+          !els.settingsBackdrop.classList.contains("hidden") ||
+          !els.aboutBackdrop.classList.contains("hidden") ||
+          !els.voiceBackdrop.classList.contains("hidden");
         if (!modalOpen && findButton(state.selected.row, state.selected.col)) {
           ev.preventDefault();
           removeTileAt(state.currentPage, state.selected.row, state.selected.col);
@@ -1879,6 +2052,7 @@
         hideContextMenu();
         if (!els.settingsBackdrop.classList.contains("hidden")) closeSettingsModal();
         if (!els.aboutBackdrop.classList.contains("hidden")) closeAboutModal();
+        if (!els.voiceBackdrop.classList.contains("hidden")) closeVoiceModal();
       }
     });
   }
@@ -1888,13 +2062,15 @@
     renderUrlPresets();
     wireEvents();
     api.onStatus(applyStatus);
+    if (api.onVoiceStatus) api.onVoiceStatus(applyVoiceStatus);
     if (api.onOpenAbout) api.onOpenAbout(openAboutModal);
     try {
-      const [cfgRes, appsRes, shortcutsRes, statusRes] = await Promise.all([
+      const [cfgRes, appsRes, shortcutsRes, statusRes, voiceStatusRes] = await Promise.all([
         api.getConfig(),
         api.getApps(),
         api.getShortcuts ? api.getShortcuts() : Promise.resolve({ shortcuts: [] }),
-        api.getStatus()
+        api.getStatus(),
+        api.getVoiceStatus ? api.getVoiceStatus() : Promise.resolve(null)
       ]);
       state.config = cfgRes.config;
       state.previews = cfgRes.previews || {};
@@ -1909,6 +2085,7 @@
       setDirty(false);
       renderAll();
       applyStatus(statusRes);
+      applyVoiceStatus(voiceStatusRes);
       if (api.checkUpdate) {
         api.checkUpdate().then((upd) => {
           if (upd && upd.hasUpdate && upd.latestVersion) {

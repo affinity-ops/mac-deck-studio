@@ -92,7 +92,8 @@ const MEDIA_ACTIONS_META = [
   { cmd: "mute", label: "Mute Toggle", symbol: "speaker.slash.fill", color: "#B91C1C" },
   { cmd: "mission_control", label: "Mission Control", symbol: "rectangle.3.group.fill", color: "#2563EB" },
   { cmd: "screenshot", label: "Screenshot Tool", symbol: "camera.fill", color: "#0284C7" },
-  { cmd: "sleep_display", label: "Sleep Display", symbol: "moon.fill", color: "#1E293B" }
+  { cmd: "sleep_display", label: "Sleep Display", symbol: "moon.fill", color: "#1E293B" },
+  { cmd: "voice_listen", label: "Push to Talk", symbol: "mic.fill", color: "#0A84FF" }
 ];
 
 const CURATED_SYMBOLS = [
@@ -168,7 +169,8 @@ const MEDIA_COMMANDS = {
   ],
   mission_control: ["/usr/bin/open", ["-a", "/System/Applications/Mission Control.app"]],
   screenshot: ["/usr/bin/open", ["-a", "/System/Applications/Utilities/Screenshot.app"]],
-  sleep_display: ["/usr/bin/pmset", ["displaysleepnow"]]
+  sleep_display: ["/usr/bin/pmset", ["displaysleepnow"]],
+  voice_listen: null
 };
 
 class RateLimiter {
@@ -791,6 +793,7 @@ class MacroDeckBridgeServer {
     this.renderScriptPath = options.renderScriptPath;
     this.defaultConfigPath = options.defaultConfigPath;
     this.onChange = options.onChange || (() => {});
+    this.onVoiceTrigger = options.onVoiceTrigger || (() => {});
 
     fs.mkdirSync(this.dataDir, { recursive: true });
     this.customIconsDir = path.join(this.dataDir, "custom_icons");
@@ -1621,6 +1624,12 @@ class MacroDeckBridgeServer {
     }
 
     if (action.type === "media") {
+      if (action.cmd === "voice_listen") {
+        this.lastEvent = "Voice: Push-to-Talk triggered";
+        this.onVoiceTrigger();
+        this.onChange();
+        return { nextPage: currentPage, warning: null };
+      }
       const entry = MEDIA_COMMANDS[action.cmd];
       if (!entry) return { nextPage: currentPage, warning: null };
       this.lastEvent = `Triggered ${action.cmd}`;
