@@ -265,6 +265,11 @@
           <input type="checkbox" id="settingsAllowPrivateLan">
           <span>Allow any device on my local Wi-Fi (192.168.x.x / 10.x.x.x)</span>
         </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="settingsUsbDirectMode">
+          <span>Enable USB Direct Mode (auto adb reverse to 127.0.0.1)</span>
+        </label>
+        <span class="field-hint">With USB plugged in, connect Macro Deck Client to 127.0.0.1 to stay connected even when switching Wi-Fi networks.</span>
         <div class="field-group">
           <label class="field-label" for="settingsGridPreset">Deck Grid Size</label>
           <select id="settingsGridPreset" class="input">
@@ -314,7 +319,7 @@
           <div class="about-icon" id="aboutIcon" aria-hidden="true"></div>
           <div>
             <h3 class="about-name">Mac Deck Studio</h3>
-            <p class="about-version">Version 1.3.0 · Free &amp; Open Source (MIT)</p>
+            <p class="about-version">Version 1.4.0 · Free &amp; Open Source (MIT)</p>
           </div>
         </div>
         <p class="about-copy">

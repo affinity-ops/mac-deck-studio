@@ -5,6 +5,15 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.4.0] — 2026-11-30
+
+### Added
+- **USB Direct Mode (`127.0.0.1` + Automatic `adb reverse`):** Mac Deck Studio now runs a dedicated local-only loopback listener (`127.0.0.1:<port>`) alongside your LAN Wi-Fi listener and automatically configures `adb reverse tcp:<port> tcp:<port>` whenever an Android / LineageOS Echo Show 5 device is connected over USB. Pointing Macro Deck Client to `127.0.0.1` port `8191` keeps your deck connected with `<1 ms` latency even when your Mac switches Wi-Fi networks, joins an isolated Guest Wi-Fi, connects to a VPN, or goes completely offline.
+- **Automatic Wi-Fi Network Rebinding:** Watches for macOS LAN IP changes every 5 seconds and seamlessly rebinds the Wi-Fi bridge listener without requiring an app restart.
+- **USB Status Indicators & Toggle:** Shows `USB Ready (127.0.0.1:8191)` in the stage footer, `Echo Connected · USB Direct` in the status pill and Menu Bar Tray, and adds an **Enable USB Direct Mode** toggle in **Settings**.
+
+---
+
 ## [1.3.0] — 2026-11-29
 
 ### Added

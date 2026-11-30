@@ -53,8 +53,10 @@ function updateTrayMenu() {
   if (!tray || !bridge) return;
   const status = bridge.getStatus();
   const connected = status.connectedClients.length > 0;
+  const firstClient = connected ? status.connectedClients[0] : null;
+  const viaLabel = firstClient ? (firstClient.via === "USB" ? "USB Direct" : firstClient.ip) : "";
   const statusLabel = connected
-    ? `Echo Connected · ${status.connectedClients[0].ip} (${status.connectedClients[0].page})`
+    ? `Echo Connected · ${viaLabel} (${firstClient.page})`
     : `Waiting for Echo (${status.bridgeHost}:${status.bridgePort})`;
 
   const loginEnabled = Boolean(app.getLoginItemSettings().openAtLogin);

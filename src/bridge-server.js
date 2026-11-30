@@ -217,6 +217,22 @@ function getLocalLanIp() {
   return "127.0.0.1";
 }
 
+function findAdbBinary() {
+  const candidates = [
+    "/usr/local/bin/adb",
+    "/opt/homebrew/bin/adb",
+    path.join(os.homedir(), "Library", "Android", "sdk", "platform-tools", "adb")
+  ];
+  for (const p of candidates) {
+    try {
+      if (fs.existsSync(p) && fs.statSync(p).isFile()) return p;
+    } catch (_e) {
+      // Ignore
+    }
+  }
+  return null;
+}
+
 function isWithinAnyRoot(candidateReal, roots) {
   for (const root of roots) {
     try {
@@ -794,8 +810,17 @@ class MacroDeckBridgeServer {
     this.actionLimiter = new RateLimiter(30, 5000);
     this.activeClients = new Set();
     this.lastEvent = "Ready";
-    this.server = null;
+    this.lanServer = null;
+    this.loopbackServer = null;
     this.boundHost = "127.0.0.1";
+    this._overrideHost = null;
+    this.adbPath = findAdbBinary();
+    this.usbDevices = [];
+    this._reversedSerials = new Set();
+    this._netTimer = null;
+    this._usbTimer = null;
+    this._pollingUsb = false;
+    this._rebindInFlight = false;
     this._prevCpuSample = this._sampleCpuTimes();
     this.liveState = {
       timeStr: "",
@@ -1066,7 +1091,8 @@ class MacroDeckBridgeServer {
             port: Number.parseInt(s.port, 10) || 8191,
             allowedIps: Array.isArray(s.allowedIps) ? s.allowedIps.filter((ip) => IPV4_RE.test(ip)) : [],
             allowPrivateLan: Boolean(s.allowPrivateLan),
-            autoPairAllowedIp: s.autoPairAllowedIp !== false
+            autoPairAllowedIp: s.autoPairAllowedIp !== false,
+            usbDirectMode: s.usbDirectMode !== false
           };
         }
       } catch (_e) {
@@ -1077,7 +1103,8 @@ class MacroDeckBridgeServer {
       port: 8191,
       allowedIps: defaultEchoIp ? [defaultEchoIp] : [],
       allowPrivateLan: !defaultEchoIp,
-      autoPairAllowedIp: true
+      autoPairAllowedIp: true,
+      usbDirectMode: true
     };
     fs.writeFileSync(this.settingsPath, JSON.stringify(defaults, null, 2) + "\n", { mode: 0o600 });
     return defaults;
@@ -1171,7 +1198,7 @@ class MacroDeckBridgeServer {
     return {
       format: "mac-deck-studio",
       formatVersion: 1,
-      appVersion: "1.3.0",
+      appVersion: "1.4.0",
       exportedAt: new Date().toISOString(),
       config: this.config,
       embeddedIcons
@@ -1295,15 +1322,25 @@ class MacroDeckBridgeServer {
       allowedIps.push(trimmed);
     }
     const portChanged = port !== this.settings.port;
+    const usbToggled = Boolean(nextSettings.usbDirectMode !== false) !== Boolean(this.settings.usbDirectMode);
     this.settings = {
       port,
       allowedIps,
       allowPrivateLan: Boolean(nextSettings.allowPrivateLan),
-      autoPairAllowedIp: nextSettings.autoPairAllowedIp !== false
+      autoPairAllowedIp: nextSettings.autoPairAllowedIp !== false,
+      usbDirectMode: nextSettings.usbDirectMode !== false
     };
     fs.writeFileSync(this.settingsPath, JSON.stringify(this.settings, null, 2) + "\n", { mode: 0o600 });
     if (portChanged) {
+      this._reversedSerials.clear();
       await this.restart();
+    } else if (usbToggled) {
+      this._reversedSerials.clear();
+      if (this.settings.usbDirectMode) {
+        this._tickUsbBridge(true).catch(() => {});
+      } else {
+        this.usbDevices = [];
+      }
     }
     this.onChange();
     return this.settings;
@@ -1335,7 +1372,14 @@ class MacroDeckBridgeServer {
       bridgeHost: this.boundHost,
       bridgePort: this.settings.port,
       allowedIps: [...this.settings.allowedIps],
-      connectedClients: Array.from(this.activeClients).map((c) => ({ ip: c.peerIp, page: c.currentPage })),
+      adbAvailable: Boolean(this.adbPath),
+      usbDirectMode: Boolean(this.settings.usbDirectMode),
+      usbDevices: [...this.usbDevices],
+      connectedClients: Array.from(this.activeClients).map((c) => ({
+        ip: c.peerIp,
+        page: c.currentPage,
+        via: c.peerIp === "127.0.0.1" || c.peerIp === "::1" ? "USB" : "Wi-Fi"
+      })),
       lastEvent: this.lastEvent
     };
   }
@@ -1496,7 +1540,7 @@ class MacroDeckBridgeServer {
     const safeUrl = validateWebhookUrl(action.url);
     if (!safeUrl) return { ok: false, warning: "Blocked or invalid webhook URL" };
     const method = action.method === "GET" ? "GET" : "POST";
-    const headers = { "User-Agent": "Mac-Deck-Studio/1.3.0" };
+    const headers = { "User-Agent": "Mac-Deck-Studio/1.4.0" };
     const opts = {
       method,
       headers,
@@ -1956,6 +2000,108 @@ class MacroDeckBridgeServer {
     }
   }
 
+  _createHttpServer() {
+    const srv = http.createServer((req, res) => this._handleHttpRequest(req, res));
+    srv.on("upgrade", (req, socket) => this._handleUpgrade(req, socket));
+    return srv;
+  }
+
+  async _bindLanServer(host) {
+    if (this.lanServer) {
+      await new Promise((resolve) => this.lanServer.close(() => resolve()));
+      this.lanServer = null;
+    }
+    if (!host || host === "127.0.0.1" || host === "0.0.0.0") {
+      this.boundHost = "127.0.0.1";
+      return;
+    }
+    const srv = this._createHttpServer();
+    await new Promise((resolve, reject) => {
+      srv.once("error", reject);
+      srv.listen(this.settings.port, host, () => resolve());
+    });
+    this.lanServer = srv;
+    this.boundHost = host;
+  }
+
+  async _tickNetworkIp() {
+    if (this._overrideHost || this._rebindInFlight) return;
+    const latestIp = getLocalLanIp();
+    if (latestIp === this.boundHost) return;
+    this._rebindInFlight = true;
+    try {
+      await this._bindLanServer(latestIp);
+      this.lastEvent = latestIp === "127.0.0.1"
+        ? "Wi-Fi offline (USB mode active on 127.0.0.1)"
+        : `Network changed -> ${latestIp}:${this.settings.port}`;
+      this.onChange();
+    } catch (_e) {
+      // Retry on next tick
+    } finally {
+      this._rebindInFlight = false;
+    }
+  }
+
+  async _tickUsbBridge(force = false) {
+    if (!this.settings.usbDirectMode || this._pollingUsb) return;
+    if (!this.adbPath) {
+      this.adbPath = findAdbBinary();
+      if (!this.adbPath) return;
+    }
+    this._pollingUsb = true;
+    try {
+      const serials = await new Promise((resolve) => {
+        execFile(this.adbPath, ["devices"], { timeout: 3000 }, (err, stdout) => {
+          if (err || !stdout) {
+            resolve([]);
+            return;
+          }
+          const found = [];
+          for (const line of stdout.split(/\r?\n/)) {
+            const m = /^([a-zA-Z0-9._:-]+)\s+device$/.exec(line.trim());
+            if (m && !m[1].includes(":")) {
+              found.push(m[1]);
+            }
+          }
+          resolve(found);
+        });
+      });
+
+      const currentSet = new Set(serials);
+      let changed = serials.length !== this.usbDevices.length || serials.some((s, i) => s !== this.usbDevices[i]);
+
+      for (const oldSerial of Array.from(this._reversedSerials)) {
+        if (!currentSet.has(oldSerial)) {
+          this._reversedSerials.delete(oldSerial);
+          changed = true;
+        }
+      }
+
+      const portSpec = "tcp:" + this.settings.port;
+      for (const serial of serials) {
+        if (force || !this._reversedSerials.has(serial)) {
+          const ok = await new Promise((resolve) => {
+            execFile(this.adbPath, ["-s", serial, "reverse", portSpec, portSpec], { timeout: 3000 }, (err) => {
+              resolve(!err);
+            });
+          });
+          if (ok) {
+            this._reversedSerials.add(serial);
+            this.lastEvent = `USB Direct ready (${serial} -> 127.0.0.1:${this.settings.port})`;
+            changed = true;
+          }
+        }
+      }
+
+      this.usbDevices = serials;
+      if (changed) {
+        this.onChange();
+      }
+    } finally {
+      this._pollingUsb = false;
+    }
+  }
+
   _startWatchers() {
     this._stopWatchers();
     this._appWatchTimer = setInterval(() => {
@@ -1964,6 +2110,13 @@ class MacroDeckBridgeServer {
     this._liveTimer = setInterval(() => {
       this._tickLiveWidgets(false).catch(() => {});
     }, 4000);
+    this._netTimer = setInterval(() => {
+      this._tickNetworkIp().catch(() => {});
+    }, 5000);
+    this._usbTimer = setInterval(() => {
+      this._tickUsbBridge(false).catch(() => {});
+    }, 4000);
+    this._tickUsbBridge(true).catch(() => {});
   }
 
   _stopWatchers() {
@@ -1975,22 +2128,37 @@ class MacroDeckBridgeServer {
       clearInterval(this._liveTimer);
       this._liveTimer = null;
     }
+    if (this._netTimer) {
+      clearInterval(this._netTimer);
+      this._netTimer = null;
+    }
+    if (this._usbTimer) {
+      clearInterval(this._usbTimer);
+      this._usbTimer = null;
+    }
   }
 
   async start(overrideHost) {
     await this.renderAllTiles();
+    this._overrideHost = overrideHost || null;
     const bindHost = overrideHost || getLocalLanIp();
     if (bindHost === "0.0.0.0") {
       throw new Error("Refusing to bind 0.0.0.0");
     }
-    this.boundHost = bindHost;
-    this.server = http.createServer((req, res) => this._handleHttpRequest(req, res));
-    this.server.on("upgrade", (req, socket) => this._handleUpgrade(req, socket));
 
+    // Always bind local loopback (127.0.0.1) so USB Direct Mode works even offline or across Wi-Fi switches
+    const loSrv = this._createHttpServer();
     await new Promise((resolve, reject) => {
-      this.server.once("error", reject);
-      this.server.listen(this.settings.port, bindHost, () => resolve());
+      loSrv.once("error", reject);
+      loSrv.listen(this.settings.port, "127.0.0.1", () => resolve());
     });
+    this.loopbackServer = loSrv;
+
+    try {
+      await this._bindLanServer(bindHost);
+    } catch (_e) {
+      this.boundHost = "127.0.0.1";
+    }
     this._startWatchers();
     this.onChange();
   }
@@ -2005,9 +2173,13 @@ class MacroDeckBridgeServer {
       }
     }
     this.activeClients.clear();
-    if (this.server) {
-      await new Promise((resolve) => this.server.close(() => resolve()));
-      this.server = null;
+    if (this.lanServer) {
+      await new Promise((resolve) => this.lanServer.close(() => resolve()));
+      this.lanServer = null;
+    }
+    if (this.loopbackServer) {
+      await new Promise((resolve) => this.loopbackServer.close(() => resolve()));
+      this.loopbackServer = null;
     }
   }
 

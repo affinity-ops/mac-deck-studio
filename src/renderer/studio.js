@@ -122,6 +122,7 @@
     settingsBackdrop: document.getElementById("settingsBackdrop"),
     settingsAllowedIps: document.getElementById("settingsAllowedIps"),
     settingsAllowPrivateLan: document.getElementById("settingsAllowPrivateLan"),
+    settingsUsbDirectMode: document.getElementById("settingsUsbDirectMode"),
     settingsGridPreset: document.getElementById("settingsGridPreset"),
     settingsPort: document.getElementById("settingsPort"),
     settingsOpenAtLogin: document.getElementById("settingsOpenAtLogin"),
@@ -302,15 +303,21 @@
 
   function applyStatus(s) {
     if (!s) return;
-    els.bridgeEndpoint.textContent = s.bridgeHost + ":" + s.bridgePort;
+    const usbTag = s.usbDirectMode && s.usbDevices && s.usbDevices.length > 0
+      ? " · USB Ready (127.0.0.1:" + s.bridgePort + ")"
+      : "";
+    els.bridgeEndpoint.textContent = s.bridgeHost + ":" + s.bridgePort + usbTag;
     els.lastEvent.textContent = s.lastEvent || "Ready";
     if (s.connectedClients && s.connectedClients.length > 0) {
       const c = s.connectedClients[0];
+      const via = c.via === "USB" ? "USB Direct" : c.ip;
       els.statusDot.classList.add("online");
-      els.statusText.textContent = "Echo Connected · " + c.ip + " (" + c.page + ")";
+      els.statusText.textContent = "Echo Connected · " + via + " (" + c.page + ")";
     } else {
       els.statusDot.classList.remove("online");
-      els.statusText.textContent = "Waiting for Echo Show 5";
+      els.statusText.textContent = s.usbDevices && s.usbDevices.length > 0
+        ? "USB Ready · Waiting for Macro Deck"
+        : "Waiting for Echo Show 5";
     }
   }
 
@@ -1166,6 +1173,7 @@
     const s = await api.getSettings();
     els.settingsAllowedIps.value = (s.allowedIps || []).join(", ");
     els.settingsAllowPrivateLan.checked = Boolean(s.allowPrivateLan);
+    els.settingsUsbDirectMode.checked = s.usbDirectMode !== false;
     els.settingsPort.value = String(s.port || 8191);
     els.settingsOpenAtLogin.checked = Boolean(s.openAtLogin);
     if (state.config && state.config.grid) {
@@ -1625,6 +1633,7 @@
         await api.saveSettings({
           allowedIps: ips,
           allowPrivateLan: els.settingsAllowPrivateLan.checked,
+          usbDirectMode: els.settingsUsbDirectMode.checked,
           port,
           openAtLogin: els.settingsOpenAtLogin.checked
         });
