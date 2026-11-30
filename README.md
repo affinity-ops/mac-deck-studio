@@ -16,10 +16,11 @@ Created by **Patrick Matthews** at **[Affinity Smart AI (ASAI)](https://affinity
 
 Grab the ready-to-install macOS `.dmg` from **[GitHub Releases](https://github.com/affinity-ops/mac-deck-studio/releases/latest)**:
 
-| Mac Architecture | Download |
+| Platform / Download | File |
 |---|---|
-| **Intel Mac (`x64` · macOS 11+)** | [`Mac-Deck-Studio-1.5.0-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.5.0/Mac-Deck-Studio-1.5.0-x64.dmg) |
-| **Apple Silicon (`arm64` · M1–M4 · macOS 11+)** | [`Mac-Deck-Studio-1.5.0-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.5.0/Mac-Deck-Studio-1.5.0-arm64.dmg) |
+| **Intel Mac (`x64` · macOS 11+)** | [`Mac-Deck-Studio-1.6.0-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.6.0/Mac-Deck-Studio-1.6.0-x64.dmg) |
+| **Apple Silicon (`arm64` · M1–M4 · macOS 11+)** | [`Mac-Deck-Studio-1.6.0-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.6.0/Mac-Deck-Studio-1.6.0-arm64.dmg) |
+| **Echo Show 5 / Android Voice Satellite (Optional)** | [`MacDeckVoice.apk`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.6.0/MacDeckVoice.apk) |
 
 See [CHANGELOG.md](CHANGELOG.md) for the full version history.
 

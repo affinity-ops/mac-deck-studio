@@ -1,6 +1,8 @@
 #import <Foundation/Foundation.h>
 #import <AVFoundation/AVFoundation.h>
 #import <Speech/Speech.h>
+#import <stdint.h>
+#import <unistd.h>
 
 static void emitJSON(NSDictionary *dict) {
     NSError *err = nil;
@@ -14,12 +16,24 @@ static void emitJSON(NSDictionary *dict) {
     }
 }
 
+static BOOL readExact(FILE *fp, uint8_t *buf, size_t n) {
+    size_t got = 0;
+    while (got < n) {
+        size_t r = fread(buf + got, 1, n - got, fp);
+        if (r == 0) return NO;
+        got += r;
+    }
+    return YES;
+}
+
 @interface VoiceRunner : NSObject
 @property (nonatomic, strong) SFSpeechRecognizer *recognizer;
 @property (nonatomic, strong) AVAudioEngine *audioEngine;
 @property (nonatomic, strong) SFSpeechAudioBufferRecognitionRequest *request;
 @property (nonatomic, strong) SFSpeechRecognitionTask *task;
 @property (nonatomic, strong) NSTimer *rotateTimer;
+@property (nonatomic, strong) AVAudioFormat *pcmFormat;
+@property (nonatomic, assign) BOOL pcmMode;
 @property (nonatomic, assign) BOOL paused;
 @property (nonatomic, assign) BOOL tapInstalled;
 @property (nonatomic, copy) NSString *localeId;
@@ -28,10 +42,15 @@ static void emitJSON(NSDictionary *dict) {
 
 @implementation VoiceRunner
 
-- (instancetype)initWithLocale:(NSString *)preferredLocale {
+- (instancetype)initWithLocale:(NSString *)preferredLocale pcmMode:(BOOL)pcmMode {
     self = [super init];
     if (self) {
-        self.audioEngine = [[AVAudioEngine alloc] init];
+        self.pcmMode = pcmMode;
+        self.audioEngine = pcmMode ? nil : [[AVAudioEngine alloc] init];
+        self.pcmFormat = [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatInt16
+                                                          sampleRate:16000.0
+                                                            channels:1
+                                                         interleaved:YES];
         self.paused = NO;
         self.tapInstalled = NO;
 
@@ -90,7 +109,12 @@ static void emitJSON(NSDictionary *dict) {
                 });
                 exit(2);
             }
-            [self requestMicAndBegin];
+            if (self.pcmMode) {
+                [self startFramedStdinReader];
+                [self beginSession];
+            } else {
+                [self requestMicAndBegin];
+            }
         });
     }];
 }
@@ -98,7 +122,7 @@ static void emitJSON(NSDictionary *dict) {
 - (void)requestMicAndBegin {
     AVAuthorizationStatus micStatus = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
     if (micStatus == AVAuthorizationStatusAuthorized) {
-        [self startStdinReader];
+        [self startTextStdinReader];
         [self beginSession];
         return;
     }
@@ -113,7 +137,7 @@ static void emitJSON(NSDictionary *dict) {
                     });
                     exit(3);
                 }
-                [self startStdinReader];
+                [self startTextStdinReader];
                 [self beginSession];
             });
         }];
@@ -127,32 +151,75 @@ static void emitJSON(NSDictionary *dict) {
     exit(3);
 }
 
-- (void)startStdinReader {
+- (void)handleControlCommand:(NSString *)cmd {
+    if ([cmd isEqualToString:@"PAUSE"]) {
+        self.paused = YES;
+        [self stopSessionOnly];
+        emitJSON(@{@"type": @"status", @"state": @"paused"});
+    } else if ([cmd isEqualToString:@"RESUME"]) {
+        self.paused = NO;
+        [self beginSession];
+    } else if ([cmd isEqualToString:@"ROTATE"]) {
+        if (!self.paused) {
+            [self beginSession];
+        }
+    } else if ([cmd isEqualToString:@"QUIT"]) {
+        [self stopSessionOnly];
+        exit(0);
+    }
+}
+
+- (void)startTextStdinReader {
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         char buf[1024];
         while (fgets(buf, sizeof(buf), stdin) != NULL) {
             NSString *line = [[NSString stringWithUTF8String:buf] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-            if ([line isEqualToString:@"PAUSE"]) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    self.paused = YES;
-                    [self stopSessionOnly];
-                    emitJSON(@{@"type": @"status", @"state": @"paused"});
-                });
-            } else if ([line isEqualToString:@"RESUME"]) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    self.paused = NO;
-                    [self beginSession];
-                });
-            } else if ([line isEqualToString:@"ROTATE"]) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    if (!self.paused) {
-                        [self beginSession];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self handleControlCommand:line];
+            });
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self stopSessionOnly];
+            exit(0);
+        });
+    });
+}
+
+- (void)startFramedStdinReader {
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
+        uint8_t header[5];
+        while (readExact(stdin, header, 5)) {
+            uint8_t msgType = header[0];
+            uint32_t len = ((uint32_t)header[1] << 24) |
+                           ((uint32_t)header[2] << 16) |
+                           ((uint32_t)header[3] << 8) |
+                           ((uint32_t)header[4]);
+            if (len == 0 || len > 524288) {
+                break;
+            }
+            NSMutableData *payload = [NSMutableData dataWithLength:len];
+            if (!readExact(stdin, (uint8_t *)payload.mutableBytes, len)) {
+                break;
+            }
+            if (msgType == 1) {
+                // Raw 16kHz 16-bit mono PCM audio chunk from Echo Show 5
+                if (!self.paused && self.request && len >= 2) {
+                    AVAudioFrameCount frames = (AVAudioFrameCount)(len / 2);
+                    AVAudioPCMBuffer *pcmBuf = [[AVAudioPCMBuffer alloc] initWithPCMFormat:self.pcmFormat frameCapacity:frames];
+                    if (pcmBuf && pcmBuf.int16ChannelData) {
+                        memcpy(pcmBuf.int16ChannelData[0], payload.bytes, (size_t)frames * 2);
+                        pcmBuf.frameLength = frames;
+                        SFSpeechAudioBufferRecognitionRequest *req = self.request;
+                        if (req) {
+                            [req appendAudioPCMBuffer:pcmBuf];
+                        }
                     }
-                });
-            } else if ([line isEqualToString:@"QUIT"]) {
+                }
+            } else if (msgType == 2) {
+                NSString *cmd = [[NSString alloc] initWithData:payload encoding:NSUTF8StringEncoding];
+                NSString *trimmed = [cmd stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    [self stopSessionOnly];
-                    exit(0);
+                    [self handleControlCommand:trimmed];
                 });
             }
         }
@@ -176,16 +243,18 @@ static void emitJSON(NSDictionary *dict) {
         [self.request endAudio];
         self.request = nil;
     }
-    if (self.audioEngine.isRunning) {
-        [self.audioEngine stop];
-    }
-    if (self.tapInstalled) {
-        @try {
-            [[self.audioEngine inputNode] removeTapOnBus:0];
-        } @catch (NSException *ex) {
-            (void)ex;
+    if (!self.pcmMode && self.audioEngine) {
+        if (self.audioEngine.isRunning) {
+            [self.audioEngine stop];
         }
-        self.tapInstalled = NO;
+        if (self.tapInstalled) {
+            @try {
+                [[self.audioEngine inputNode] removeTapOnBus:0];
+            } @catch (NSException *ex) {
+                (void)ex;
+            }
+            self.tapInstalled = NO;
+        }
     }
 }
 
@@ -201,36 +270,38 @@ static void emitJSON(NSDictionary *dict) {
         }
     }
 
-    AVAudioInputNode *inputNode = [self.audioEngine inputNode];
-    AVAudioFormat *format = [inputNode outputFormatForBus:0];
-    if (!format || format.sampleRate <= 0) {
-        emitJSON(@{
-            @"type": @"error",
-            @"code": @"no_mic",
-            @"message": @"No active microphone input format detected on this Mac."
-        });
-        return;
-    }
-
     __weak typeof(self) weakSelf = self;
-    [inputNode installTapOnBus:0 bufferSize:1024 format:format block:^(AVAudioPCMBuffer *buffer, AVAudioTime *when) {
-        (void)when;
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (strongSelf && strongSelf.request && !strongSelf.paused) {
-            [strongSelf.request appendAudioPCMBuffer:buffer];
+    if (!self.pcmMode) {
+        AVAudioInputNode *inputNode = [self.audioEngine inputNode];
+        AVAudioFormat *format = [inputNode outputFormatForBus:0];
+        if (!format || format.sampleRate <= 0) {
+            emitJSON(@{
+                @"type": @"error",
+                @"code": @"no_mic",
+                @"message": @"No active microphone input format detected on this Mac."
+            });
+            return;
         }
-    }];
-    self.tapInstalled = YES;
 
-    [self.audioEngine prepare];
-    NSError *engineErr = nil;
-    if (![self.audioEngine startAndReturnError:&engineErr]) {
-        emitJSON(@{
-            @"type": @"error",
-            @"code": @"audio_start",
-            @"message": engineErr.localizedDescription ?: @"Could not start audio engine"
-        });
-        return;
+        [inputNode installTapOnBus:0 bufferSize:1024 format:format block:^(AVAudioPCMBuffer *buffer, AVAudioTime *when) {
+            (void)when;
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf && strongSelf.request && !strongSelf.paused) {
+                [strongSelf.request appendAudioPCMBuffer:buffer];
+            }
+        }];
+        self.tapInstalled = YES;
+
+        [self.audioEngine prepare];
+        NSError *engineErr = nil;
+        if (![self.audioEngine startAndReturnError:&engineErr]) {
+            emitJSON(@{
+                @"type": @"error",
+                @"code": @"audio_start",
+                @"message": engineErr.localizedDescription ?: @"Could not start audio engine"
+            });
+            return;
+        }
     }
 
     self.task = [self.recognizer recognitionTaskWithRequest:self.request resultHandler:^(SFSpeechRecognitionResult *result, NSError *error) {
@@ -255,7 +326,6 @@ static void emitJSON(NSDictionary *dict) {
             }
         }
         if (error) {
-            // Rotate quietly on routine Apple 60s timeout or cancellation; report fatal errors
             NSInteger code = error.code;
             if (code != 216 && code != 203 && code != 1110) {
                 emitJSON(@{
@@ -264,7 +334,7 @@ static void emitJSON(NSDictionary *dict) {
                     @"message": error.localizedDescription ?: @"Speech recognition interrupted"
                 });
             }
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 if (!strongSelf.paused) {
                     [strongSelf beginSession];
                 }
@@ -272,7 +342,6 @@ static void emitJSON(NSDictionary *dict) {
         }
     }];
 
-    // Apple caps continuous speech tasks around 60s; rotate cleanly at 48s
     self.rotateTimer = [NSTimer scheduledTimerWithTimeInterval:48.0 repeats:NO block:^(NSTimer *timer) {
         (void)timer;
         __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -284,6 +353,7 @@ static void emitJSON(NSDictionary *dict) {
     emitJSON(@{
         @"type": @"status",
         @"state": @"listening",
+        @"mode": self.pcmMode ? @"pcm" : @"mic",
         @"locale": self.localeId ?: @"en_GB",
         @"onDevice": @(self.onDevice)
     });
@@ -294,10 +364,14 @@ static void emitJSON(NSDictionary *dict) {
 int main(int argc, const char * argv[]) {
     @autoreleasepool {
         NSString *preferred = @"en_GB";
+        BOOL pcmMode = NO;
         if (argc >= 2 && argv[1] && strlen(argv[1]) > 0) {
             preferred = [NSString stringWithUTF8String:argv[1]];
         }
-        VoiceRunner *runner = [[VoiceRunner alloc] initWithLocale:preferred];
+        if (argc >= 3 && argv[2] && strcmp(argv[2], "pcm") == 0) {
+            pcmMode = YES;
+        }
+        VoiceRunner *runner = [[VoiceRunner alloc] initWithLocale:preferred pcmMode:pcmMode];
         [runner start];
         [[NSRunLoop mainRunLoop] run];
     }

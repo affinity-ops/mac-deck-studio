@@ -2087,11 +2087,18 @@ class MacroDeckBridgeServer {
       }
 
       const portSpec = "tcp:" + this.settings.port;
+      const voicePortSpec = "tcp:" + (this.settings.port + 1);
       for (const serial of serials) {
         if (force || !this._reversedSerials.has(serial)) {
           const ok = await new Promise((resolve) => {
             execFile(this.adbPath, ["-s", serial, "reverse", portSpec, portSpec], { timeout: 3000 }, (err) => {
-              resolve(!err);
+              if (err) {
+                resolve(false);
+                return;
+              }
+              execFile(this.adbPath, ["-s", serial, "reverse", voicePortSpec, voicePortSpec], { timeout: 3000 }, () => {
+                resolve(true);
+              });
             });
           });
           if (ok) {

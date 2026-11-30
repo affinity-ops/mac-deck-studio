@@ -155,6 +155,19 @@
     btnOpenSpeechSettings: document.getElementById("btnOpenSpeechSettings"),
     voiceEnabledCheck: document.getElementById("voiceEnabledCheck"),
     voiceWakeInput: document.getElementById("voiceWakeInput"),
+    voiceAudioSourceSelect: document.getElementById("voiceAudioSourceSelect"),
+    voiceProviderSelect: document.getElementById("voiceProviderSelect"),
+    voicePiperWrap: document.getElementById("voicePiperWrap"),
+    voicePiperSelect: document.getElementById("voicePiperSelect"),
+    voiceOpenAiVoiceWrap: document.getElementById("voiceOpenAiVoiceWrap"),
+    voiceOpenAiSelect: document.getElementById("voiceOpenAiSelect"),
+    voiceOpenAiKeyWrap: document.getElementById("voiceOpenAiKeyWrap"),
+    voiceOpenAiKeyInput: document.getElementById("voiceOpenAiKeyInput"),
+    voiceElevenVoiceWrap: document.getElementById("voiceElevenVoiceWrap"),
+    voiceElevenSelect: document.getElementById("voiceElevenSelect"),
+    voiceElevenKeyWrap: document.getElementById("voiceElevenKeyWrap"),
+    voiceElevenKeyInput: document.getElementById("voiceElevenKeyInput"),
+    voiceMacOsWrap: document.getElementById("voiceMacOsWrap"),
     voiceNameSelect: document.getElementById("voiceNameSelect"),
     voiceLocaleSelect: document.getElementById("voiceLocaleSelect"),
     voiceReplyCheck: document.getElementById("voiceReplyCheck"),
@@ -1348,23 +1361,37 @@
     els.settingsBackdrop.classList.add("hidden");
   }
 
+  function syncVoiceProviderVisibility() {
+    const p = els.voiceProviderSelect.value;
+    els.voicePiperWrap.classList.toggle("hidden", p !== "piper");
+    els.voiceOpenAiVoiceWrap.classList.toggle("hidden", p !== "openai");
+    els.voiceOpenAiKeyWrap.classList.toggle("hidden", p !== "openai");
+    els.voiceElevenVoiceWrap.classList.toggle("hidden", p !== "elevenlabs");
+    els.voiceElevenKeyWrap.classList.toggle("hidden", p !== "elevenlabs");
+    els.voiceMacOsWrap.classList.toggle("hidden", p !== "macos");
+  }
+
   function applyVoiceStatus(vs) {
     if (!vs) return;
     const st = vs.state || "off";
     const primaryWake = String(vs.wakePhrase || "Hey Echo").split(",")[0].trim() || "Hey Echo";
+    const hwTag = vs.echoConnected ? ("Echo Show 5 · " + (vs.echoVia || "LAN")) : (vs.activeInput || "Mac Mic");
     els.voiceDot.className = "voice-dot" + (st !== "off" ? " " + st : "");
     els.voiceModalDot.className = "voice-dot" + (st !== "off" ? " " + st : "");
 
     if (st === "awake") {
       els.voiceBtnLabel.textContent = "Listening...";
-      els.voiceModalState.textContent = "Awake — speak your command now!";
+      els.voiceModalState.textContent = "Awake (" + hwTag + ") — speak your command now!";
     } else if (st === "speaking") {
       els.voiceBtnLabel.textContent = "Speaking...";
-      els.voiceModalState.textContent = "Speaking reply...";
+      els.voiceModalState.textContent = "Speaking reply on " + (vs.echoConnected && vs.audioSource !== "mac" ? "Echo Show 5 speaker" : "Mac speaker") + "...";
     } else if (st === "listening") {
-      els.voiceBtnLabel.textContent = "Voice · " + primaryWake;
+      els.voiceBtnLabel.textContent = (vs.echoConnected ? "Echo Voice · " : "Voice · ") + primaryWake;
       els.voiceModalState.textContent =
-        "Listening" + (vs.onDevice ? " on-device" : "") + " (" + (vs.locale || "en_GB") + ') for "' + primaryWake + '"';
+        "Listening via " + hwTag + (vs.onDevice ? " (on-device)" : "") + ' for "' + primaryWake + '"';
+    } else if (st === "waiting_echo") {
+      els.voiceBtnLabel.textContent = "Echo Voice...";
+      els.voiceModalState.textContent = "Waiting for MacDeckVoice app on Echo Show 5 (port " + (vs.voicePort || 8192) + ")";
     } else if (st === "starting") {
       els.voiceBtnLabel.textContent = "Voice...";
       els.voiceModalState.textContent = "Starting speech recognizer...";
@@ -1372,8 +1399,10 @@
       els.voiceBtnLabel.textContent = "Voice !";
       els.voiceModalState.textContent = "Voice permission or setup required";
     } else {
-      els.voiceBtnLabel.textContent = "Voice";
-      els.voiceModalState.textContent = "Voice Assistant is Off";
+      els.voiceBtnLabel.textContent = vs.echoConnected ? "Echo Voice (Off)" : "Voice";
+      els.voiceModalState.textContent = vs.echoConnected
+        ? "Echo Show 5 Voice Satellite connected (" + vs.echoVia + ") — enable below"
+        : "Voice Assistant is Off";
     }
 
     if (vs.lastError) {
@@ -1390,7 +1419,18 @@
       els.voiceTranscriptLine.textContent = parts.join(" · ");
     } else {
       els.voiceTranscriptLine.textContent =
-        'Say "' + primaryWake + ', open Safari" or "' + primaryWake + ', switch to dev" to control your Mac hands-free.';
+        'Say "' + primaryWake + ', open Safari" or "' + primaryWake + ', switch to dev" right to your Echo Show 5.';
+    }
+  }
+
+  function fillSelectOptions(sel, items, selectedVal) {
+    sel.replaceChildren();
+    for (const item of items || []) {
+      const opt = document.createElement("option");
+      opt.value = item.id;
+      opt.textContent = item.label;
+      if (item.id === selectedVal) opt.selected = true;
+      sel.appendChild(opt);
     }
   }
 
@@ -1399,27 +1439,23 @@
     const [vs, status] = await Promise.all([api.getVoiceSettings(), api.getVoiceStatus()]);
     els.voiceEnabledCheck.checked = Boolean(vs.enabled);
     els.voiceWakeInput.value = vs.wakePhrase || "Hey Echo";
+    els.voiceAudioSourceSelect.value = vs.audioSource || "auto";
+    els.voiceProviderSelect.value = vs.ttsProvider || (vs.piperInstalled ? "piper" : "macos");
     els.voiceReplyCheck.checked = vs.replyEnabled !== false;
     els.voiceChimeCheck.checked = vs.chimeEnabled !== false;
+    els.voiceOpenAiKeyInput.value = vs.openaiApiKey || "";
+    els.voiceElevenKeyInput.value = vs.elevenApiKey || "";
 
-    els.voiceNameSelect.replaceChildren();
-    for (const v of vs.availableVoices || []) {
-      const opt = document.createElement("option");
-      opt.value = v.id;
-      opt.textContent = v.label;
-      if (v.id === vs.voiceName) opt.selected = true;
-      els.voiceNameSelect.appendChild(opt);
-    }
+    const piperList = vs.piperVoices && vs.piperVoices.length
+      ? vs.piperVoices
+      : [{ id: "en_GB-cori-high", label: "Piper not installed (falls back to macOS)" }];
+    fillSelectOptions(els.voicePiperSelect, piperList, vs.piperVoice);
+    fillSelectOptions(els.voiceOpenAiSelect, vs.openaiVoices, vs.openaiVoice);
+    fillSelectOptions(els.voiceElevenSelect, vs.elevenVoices, vs.elevenVoiceId);
+    fillSelectOptions(els.voiceNameSelect, vs.availableVoices, vs.voiceName);
+    fillSelectOptions(els.voiceLocaleSelect, vs.availableLocales, vs.locale);
 
-    els.voiceLocaleSelect.replaceChildren();
-    for (const loc of vs.availableLocales || []) {
-      const opt = document.createElement("option");
-      opt.value = loc.id;
-      opt.textContent = loc.label;
-      if (loc.id === vs.locale) opt.selected = true;
-      els.voiceLocaleSelect.appendChild(opt);
-    }
-
+    syncVoiceProviderVisibility();
     applyVoiceStatus(status);
     els.voiceBackdrop.classList.remove("hidden");
   }
@@ -1909,19 +1945,32 @@
     els.btnOpenMicSettings.addEventListener("click", () => api.openMicSettings());
     els.btnOpenSpeechSettings.addEventListener("click", () => api.openSpeechSettings());
 
+    els.voiceProviderSelect.addEventListener("change", syncVoiceProviderVisibility);
+
+    function collectVoiceFormSettings() {
+      return {
+        enabled: els.voiceEnabledCheck.checked,
+        wakePhrase: els.voiceWakeInput.value.trim() || "Hey Echo",
+        audioSource: els.voiceAudioSourceSelect.value,
+        ttsProvider: els.voiceProviderSelect.value,
+        piperVoice: els.voicePiperSelect.value,
+        openaiVoice: els.voiceOpenAiSelect.value,
+        openaiApiKey: els.voiceOpenAiKeyInput.value.trim(),
+        elevenVoiceId: els.voiceElevenSelect.value,
+        elevenApiKey: els.voiceElevenKeyInput.value.trim(),
+        voiceName: els.voiceNameSelect.value,
+        locale: els.voiceLocaleSelect.value,
+        replyEnabled: els.voiceReplyCheck.checked,
+        chimeEnabled: els.voiceChimeCheck.checked
+      };
+    }
+
     els.btnSaveVoice.addEventListener("click", async () => {
-      const wake = els.voiceWakeInput.value.trim() || "Hey Echo";
+      const cfg = collectVoiceFormSettings();
       try {
-        await api.saveVoiceSettings({
-          enabled: els.voiceEnabledCheck.checked,
-          wakePhrase: wake,
-          voiceName: els.voiceNameSelect.value,
-          locale: els.voiceLocaleSelect.value,
-          replyEnabled: els.voiceReplyCheck.checked,
-          chimeEnabled: els.voiceChimeCheck.checked
-        });
+        await api.saveVoiceSettings(cfg);
         closeVoiceModal();
-        showToast(els.voiceEnabledCheck.checked ? 'Voice Assistant listening for "' + wake + '"' : "Voice Assistant turned off");
+        showToast(cfg.enabled ? 'Voice Assistant listening for "' + cfg.wakePhrase + '"' : "Voice Assistant turned off");
       } catch (err) {
         showToast(err.message || "Could not save voice settings", true);
       }
@@ -1939,10 +1988,7 @@
 
     els.btnVoiceTestSpeak.addEventListener("click", async () => {
       try {
-        await api.saveVoiceSettings({
-          voiceName: els.voiceNameSelect.value,
-          wakePhrase: els.voiceWakeInput.value.trim() || "Hey Echo"
-        });
+        await api.saveVoiceSettings(collectVoiceFormSettings());
         await api.voiceTestSpeak();
       } catch (err) {
         showToast(err.message || "Could not speak test phrase", true);

@@ -458,6 +458,12 @@ if (!gotSingleInstanceLock) {
       console.error("Failed to start Macro Deck Bridge:", err);
     }
 
+    try {
+      await voiceEngine.startSatelliteServer();
+    } catch (err) {
+      console.error("Failed to start Voice Satellite Server:", err);
+    }
+
     if (voiceEngine.settings.enabled) {
       voiceEngine.start();
     }
@@ -474,7 +480,7 @@ if (!gotSingleInstanceLock) {
   app.on("before-quit", async () => {
     isQuitting = true;
     if (voiceEngine) {
-      voiceEngine.stop();
+      await voiceEngine.stop();
     }
     if (bridge) {
       await bridge.stop();

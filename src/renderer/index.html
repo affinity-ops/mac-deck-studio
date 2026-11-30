@@ -346,18 +346,60 @@
         <div class="field-group">
           <label class="field-label" for="voiceWakeInput">Custom Wake Word (comma-separated for multiple names)</label>
           <input type="text" id="voiceWakeInput" class="input" maxlength="64" placeholder="Hey Echo" autocomplete="off">
-          <span class="field-hint">Default: "Hey Echo". Try "Hey Echo, Hey ASAI" or any name you like.</span>
+          <span class="field-hint">Default: "Hey Echo". Say it straight to your Echo Show 5 — e.g. "Hey Echo, open Safari".</span>
         </div>
 
         <div class="voice-two-col">
           <div class="field-group">
-            <label class="field-label" for="voiceNameSelect">Reply Voice</label>
-            <select id="voiceNameSelect" class="input"></select>
+            <label class="field-label" for="voiceAudioSourceSelect">Mic &amp; Speaker Hardware</label>
+            <select id="voiceAudioSourceSelect" class="input">
+              <option value="auto">Auto (Prefer Echo Show 5)</option>
+              <option value="echo">Echo Show 5 Mic &amp; Speaker</option>
+              <option value="mac">Mac Mic &amp; Speaker Only</option>
+            </select>
           </div>
           <div class="field-group">
             <label class="field-label" for="voiceLocaleSelect">Recognition Accent</label>
             <select id="voiceLocaleSelect" class="input"></select>
           </div>
+        </div>
+
+        <div class="voice-two-col">
+          <div class="field-group">
+            <label class="field-label" for="voiceProviderSelect">Reply Voice Engine</label>
+            <select id="voiceProviderSelect" class="input">
+              <option value="piper">Local Neural Voice (Piper · Free)</option>
+              <option value="openai">OpenAI Neural TTS (API Key)</option>
+              <option value="elevenlabs">ElevenLabs Studio Voice (API Key)</option>
+              <option value="macos">macOS System Voice</option>
+            </select>
+          </div>
+          <div class="field-group" id="voicePiperWrap">
+            <label class="field-label" for="voicePiperSelect">Neural Voice</label>
+            <select id="voicePiperSelect" class="input"></select>
+          </div>
+          <div class="field-group hidden" id="voiceOpenAiVoiceWrap">
+            <label class="field-label" for="voiceOpenAiSelect">OpenAI Voice</label>
+            <select id="voiceOpenAiSelect" class="input"></select>
+          </div>
+          <div class="field-group hidden" id="voiceElevenVoiceWrap">
+            <label class="field-label" for="voiceElevenSelect">ElevenLabs Voice</label>
+            <select id="voiceElevenSelect" class="input"></select>
+          </div>
+          <div class="field-group hidden" id="voiceMacOsWrap">
+            <label class="field-label" for="voiceNameSelect">macOS Voice</label>
+            <select id="voiceNameSelect" class="input"></select>
+          </div>
+        </div>
+
+        <div class="field-group hidden" id="voiceOpenAiKeyWrap">
+          <label class="field-label" for="voiceOpenAiKeyInput">OpenAI API Key (stored locally with 0600 permissions)</label>
+          <input type="password" id="voiceOpenAiKeyInput" class="input" placeholder="sk-..." autocomplete="off">
+        </div>
+
+        <div class="field-group hidden" id="voiceElevenKeyWrap">
+          <label class="field-label" for="voiceElevenKeyInput">ElevenLabs API Key (stored locally with 0600 permissions)</label>
+          <input type="password" id="voiceElevenKeyInput" class="input" placeholder="sk_..." autocomplete="off">
         </div>
 
         <div class="voice-two-col">
@@ -417,7 +459,7 @@
           <div class="about-icon" id="aboutIcon" aria-hidden="true"></div>
           <div>
             <h3 class="about-name">Mac Deck Studio</h3>
-            <p class="about-version">Version 1.5.0 · Free &amp; Open Source (MIT)</p>
+            <p class="about-version">Version 1.6.0 · Free &amp; Open Source (MIT)</p>
           </div>
         </div>
         <p class="about-copy">

@@ -5,6 +5,25 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.6.0] — 2026-11-30
+
+### Added
+- **Echo Show 5 Native Voice Satellite (`MacDeckVoice.apk` — 16 KB):**
+  - Lightweight native Android Foreground Service that runs silently behind Macro Deck Client (auto-starts on boot, never covers your buttons).
+  - Streams live 16 kHz audio from the **Echo Show 5's built-in far-field microphone array** over USB Direct (`127.0.0.1:8192`, auto-reversed via ADB) or Wi-Fi (`<Mac IP>:8192`) straight into Mac Deck Studio's on-device wake-word recognizer.
+  - Plays warm two-tone wake chimes and spoken voice replies **directly out of the Echo Show 5's built-in speaker** (automatically muting mic capture during playback to eliminate echo loops).
+- **Modern Neural Voice Engines (Ditching Robotic System TTS):**
+  - **Local Offline Neural Voices (`Piper` ONNX):** Supports HD British neural voices (`Cori HD`, `Alba`, `Northern English Male`) — 100% free, 100% offline, warm modern assistant quality.
+  - **OpenAI Neural TTS (`gpt-4o-mini-tts`):** Optional API key for `Nova`, `Coral`, `Shimmer`, `Ash`, `Onyx`, `Sage`, and `Alloy`.
+  - **ElevenLabs Studio Voices (`eleven_flash_v2_5`):** Optional API key for `Charlotte (UK)`, `Lily (UK)`, `George (UK)`, and `Rachel`.
+- **Mic & Speaker Hardware Switcher:** Choose `Auto (Prefer Echo Show 5)`, `Echo Show 5 Mic & Speaker`, or `Mac Mic & Speaker Only` inside the **Voice** panel.
+
+### Improved
+- Upgraded universal `mac-deck-voice` helper (`x86_64` + `arm64`) with a framed binary `pcm` mode to feed Echo Show 5 microphone audio straight into Apple's on-device `SFSpeechRecognizer`.
+- USB Direct Mode now automatically establishes `adb reverse` for both Macro Deck (`8191`) and Voice Satellite (`8192`).
+
+---
+
 ## [1.5.0] — 2026-11-30
 
 ### Added

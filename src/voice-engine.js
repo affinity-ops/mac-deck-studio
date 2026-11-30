@@ -1,19 +1,49 @@
 "use strict";
 
 const { execFile, spawn } = require("child_process");
+const crypto = require("crypto");
 const fs = require("fs");
+const net = require("net");
+const os = require("os");
 const path = require("path");
 const { listInstalledApps, listMacShortcuts, resolveAppPath, PAGES_MENU_ID } = require("./bridge-server");
 
-const ALLOWED_VOICES = [
-  { id: "Daniel", label: "Daniel (British English)" },
-  { id: "Samantha", label: "Samantha (US English)" },
-  { id: "Karen", label: "Karen (Australian English)" },
-  { id: "Moira", label: "Moira (Irish English)" },
-  { id: "Default", label: "System Default Voice" }
+const MSG_PCM = 0x01;
+const MSG_CTRL = 0x02;
+const MSG_HELLO = 0x03;
+const MSG_PLAY_AUDIO = 0x10;
+const MSG_PLAY_CHIME = 0x11;
+
+const PIPER_VOICE_LABELS = {
+  "en_GB-cori-high": "Cori — British Neural HD (Female)",
+  "en_GB-alba-medium": "Alba — British Neural Fast (Female)",
+  "en_GB-northern_english_male-medium": "Northern Male — British Neural (Male)"
+};
+
+const OPENAI_VOICES = [
+  { id: "nova", label: "Nova (Warm Natural Female)" },
+  { id: "coral", label: "Coral (Expressive Female)" },
+  { id: "shimmer", label: "Shimmer (Clear Female)" },
+  { id: "ash", label: "Ash (Natural Male)" },
+  { id: "onyx", label: "Onyx (Deep Male)" },
+  { id: "sage", label: "Sage (Calm Assistant)" },
+  { id: "alloy", label: "Alloy (Balanced)" }
 ];
 
-const ALLOWED_VOICE_IDS = new Set(ALLOWED_VOICES.map((v) => v.id));
+const ELEVENLABS_VOICES = [
+  { id: "XB0fDUnXU5powFXDhCwa", label: "Charlotte (British Female)" },
+  { id: "pFZP5JQG7iQjIQuC4Bku", label: "Lily (British Warm Female)" },
+  { id: "JBFqnCBsd6RMkjVDRZzb", label: "George (British Male)" },
+  { id: "21m00Tcm4TlvDq8ikWAM", label: "Rachel (American Female)" }
+];
+
+const MACOS_VOICES = [
+  { id: "Daniel", label: "Daniel (macOS British)" },
+  { id: "Samantha", label: "Samantha (macOS US)" },
+  { id: "Karen", label: "Karen (macOS Australian)" },
+  { id: "Moira", label: "Moira (macOS Irish)" },
+  { id: "Default", label: "macOS System Default" }
+];
 
 const ALLOWED_LOCALES = [
   { id: "en_GB", label: "English (UK)" },
@@ -22,7 +52,12 @@ const ALLOWED_LOCALES = [
   { id: "en_IE", label: "English (Ireland)" }
 ];
 
+const ALLOWED_TTS_PROVIDERS = new Set(["piper", "openai", "elevenlabs", "macos"]);
+const ALLOWED_AUDIO_SOURCES = new Set(["echo", "auto", "mac"]);
 const ALLOWED_LOCALE_IDS = new Set(ALLOWED_LOCALES.map((l) => l.id));
+const ALLOWED_MACOS_VOICE_IDS = new Set(MACOS_VOICES.map((v) => v.id));
+const ALLOWED_OPENAI_VOICE_IDS = new Set(OPENAI_VOICES.map((v) => v.id));
+const ELEVEN_VOICE_ID_RE = /^[a-zA-Z0-9]{10,40}$/;
 
 const QUICK_SITES = {
   youtube: { label: "YouTube", url: "https://www.youtube.com" },
@@ -92,6 +127,27 @@ function buildWakeVariants(wakePhraseRaw) {
   return Array.from(variants).sort((a, b) => b.length - a.length);
 }
 
+function buildFrame(msgType, payloadBuf) {
+  const buf = payloadBuf ? Buffer.from(payloadBuf) : Buffer.alloc(0);
+  const header = Buffer.alloc(5);
+  header[0] = msgType & 0xff;
+  header.writeUInt32BE(buf.length, 1);
+  return Buffer.concat([header, buf]);
+}
+
+function estimateAudioDurationMs(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 44) return 1500;
+  // WAV header check: RIFF....WAVE
+  if (buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WAVE") {
+    const byteRate = buf.readUInt32LE(28);
+    if (byteRate > 0) {
+      return Math.max(800, Math.min(18000, Math.round(((buf.length - 44) / byteRate) * 1000) + 450));
+    }
+  }
+  // Rough MP3 fallback (~64 kbps = 8000 B/s)
+  return Math.max(1000, Math.min(18000, Math.round((buf.length / 8000) * 1000) + 550));
+}
+
 class MacDeckVoiceEngine {
   constructor(options) {
     this.dataDir = options.dataDir;
@@ -100,16 +156,24 @@ class MacDeckVoiceEngine {
     this.onChange = options.onChange || (() => {});
 
     this.settingsPath = path.join(this.dataDir, "voice_settings.json");
+    this.piperPythonPath = path.join(this.dataDir, "piper-venv", "bin", "python");
+    this.piperVoicesDir = path.join(this.dataDir, "piper-voices");
+
     this.settings = this._loadSettings();
 
     this.proc = null;
-    this.state = "off"; // off | starting | listening | awake | speaking | error
+    this.procMode = null; // "pcm" | "mic"
+    this.state = "off"; // off | starting | listening | awake | speaking | waiting_echo | error
     this.localeActive = this.settings.locale;
     this.onDevice = false;
     this.lastHeard = "";
     this.lastReply = "";
     this.lastAction = "";
     this.lastError = "";
+
+    this.satLoopbackServer = null;
+    this.satLanServer = null;
+    this.echoSatellite = null; // { socket, name, ip, via }
 
     this._awakeTimer = null;
     this._commandDebounce = null;
@@ -121,18 +185,42 @@ class MacDeckVoiceEngine {
     this._stopping = false;
   }
 
+  listPiperVoices() {
+    if (!fs.existsSync(this.piperPythonPath) || !fs.existsSync(this.piperVoicesDir)) {
+      return [];
+    }
+    try {
+      const files = fs.readdirSync(this.piperVoicesDir).filter((f) => f.endsWith(".onnx"));
+      return files.map((f) => {
+        const id = f.slice(0, -5);
+        return {
+          id,
+          label: PIPER_VOICE_LABELS[id] || id,
+          modelPath: path.join(this.piperVoicesDir, f)
+        };
+      }).sort((a, b) => {
+        if (a.id === "en_GB-cori-high") return -1;
+        if (b.id === "en_GB-cori-high") return 1;
+        return a.label.localeCompare(b.label);
+      });
+    } catch (_e) {
+      return [];
+    }
+  }
+
   _loadSettings() {
+    const hasPiper = this.listPiperVoices().length > 0;
     if (fs.existsSync(this.settingsPath)) {
       try {
         const s = JSON.parse(fs.readFileSync(this.settingsPath, "utf8"));
         if (s && typeof s === "object") {
-          return this._normalizeSettings(s);
+          return this._normalizeSettings(s, hasPiper);
         }
       } catch (_e) {
         // Fallback to defaults
       }
     }
-    const defaults = this._normalizeSettings({});
+    const defaults = this._normalizeSettings({}, hasPiper);
     try {
       fs.writeFileSync(this.settingsPath, JSON.stringify(defaults, null, 2) + "\n", { mode: 0o600 });
     } catch (_e) {
@@ -141,16 +229,42 @@ class MacDeckVoiceEngine {
     return defaults;
   }
 
-  _normalizeSettings(raw) {
+  _normalizeSettings(raw, hasPiper = this.listPiperVoices().length > 0) {
     const wakeRaw = typeof raw.wakePhrase === "string" ? raw.wakePhrase.trim() : "Hey Echo";
     const wakeClean = wakeRaw.replace(/[\x00-\x1f\x7f]/g, "").slice(0, 64) || "Hey Echo";
-    const voiceName = ALLOWED_VOICE_IDS.has(raw.voiceName) ? raw.voiceName : "Daniel";
+    const audioSource = ALLOWED_AUDIO_SOURCES.has(raw.audioSource) ? raw.audioSource : "auto";
+    let ttsProvider = ALLOWED_TTS_PROVIDERS.has(raw.ttsProvider)
+      ? raw.ttsProvider
+      : (hasPiper ? "piper" : "macos");
+    if (ttsProvider === "piper" && !hasPiper) ttsProvider = "macos";
+
+    const piperVoices = this.listPiperVoices();
+    const validPiperIds = new Set(piperVoices.map((v) => v.id));
+    const piperVoice = validPiperIds.has(raw.piperVoice)
+      ? raw.piperVoice
+      : (piperVoices[0] ? piperVoices[0].id : "en_GB-cori-high");
+
+    const voiceName = ALLOWED_MACOS_VOICE_IDS.has(raw.voiceName) ? raw.voiceName : "Daniel";
+    const openaiVoice = ALLOWED_OPENAI_VOICE_IDS.has(raw.openaiVoice) ? raw.openaiVoice : "nova";
+    const openaiApiKey = typeof raw.openaiApiKey === "string" ? raw.openaiApiKey.trim().slice(0, 256) : "";
+    const elevenApiKey = typeof raw.elevenApiKey === "string" ? raw.elevenApiKey.trim().slice(0, 256) : "";
+    const elevenVoiceId = typeof raw.elevenVoiceId === "string" && ELEVEN_VOICE_ID_RE.test(raw.elevenVoiceId.trim())
+      ? raw.elevenVoiceId.trim()
+      : ELEVENLABS_VOICES[0].id;
     const locale = ALLOWED_LOCALE_IDS.has(raw.locale) ? raw.locale : "en_GB";
     const rateNum = Number.parseInt(raw.speakRate, 10);
     const speakRate = Number.isFinite(rateNum) ? Math.max(140, Math.min(240, rateNum)) : 188;
+
     return {
       enabled: Boolean(raw.enabled),
       wakePhrase: wakeClean,
+      audioSource,
+      ttsProvider,
+      piperVoice,
+      openaiVoice,
+      openaiApiKey,
+      elevenApiKey,
+      elevenVoiceId,
       replyEnabled: raw.replyEnabled !== false,
       chimeEnabled: raw.chimeEnabled !== false,
       voiceName,
@@ -160,9 +274,14 @@ class MacDeckVoiceEngine {
   }
 
   getSettings() {
+    const piperVoices = this.listPiperVoices();
     return {
       ...this.settings,
-      availableVoices: ALLOWED_VOICES,
+      piperInstalled: piperVoices.length > 0,
+      piperVoices: piperVoices.map((v) => ({ id: v.id, label: v.label })),
+      openaiVoices: OPENAI_VOICES,
+      elevenVoices: ELEVENLABS_VOICES,
+      availableVoices: MACOS_VOICES,
       availableLocales: ALLOWED_LOCALES
     };
   }
@@ -172,6 +291,13 @@ class MacDeckVoiceEngine {
       enabled: this.settings.enabled,
       state: this.state,
       wakePhrase: this.settings.wakePhrase,
+      audioSource: this.settings.audioSource,
+      activeInput: this.procMode === "pcm" ? "Echo Show 5" : (this.procMode === "mic" ? "Mac Mic" : "None"),
+      ttsProvider: this.settings.ttsProvider,
+      echoConnected: Boolean(this.echoSatellite),
+      echoName: this.echoSatellite ? this.echoSatellite.name : null,
+      echoVia: this.echoSatellite ? this.echoSatellite.via : null,
+      voicePort: this._getVoicePort(),
       locale: this.localeActive,
       onDevice: this.onDevice,
       lastHeard: this.lastHeard,
@@ -181,20 +307,168 @@ class MacDeckVoiceEngine {
     };
   }
 
+  _getVoicePort() {
+    const basePort = (this.bridge && this.bridge.settings && this.bridge.settings.port) || 8191;
+    return basePort + 1;
+  }
+
+  _desiredHelperMode() {
+    if (this.settings.audioSource === "mac") return "mic";
+    if (this.settings.audioSource === "echo") return this.echoSatellite ? "pcm" : null;
+    // "auto": prefer Echo Show 5 when connected, otherwise Mac mic
+    return this.echoSatellite ? "pcm" : "mic";
+  }
+
+  async startSatelliteServer() {
+    await this.stopSatelliteServer();
+    const port = this._getVoicePort();
+
+    const makeServer = () => net.createServer((socket) => this._handleSatelliteSocket(socket));
+
+    const lo = makeServer();
+    await new Promise((resolve) => {
+      lo.once("error", () => resolve());
+      lo.listen(port, "127.0.0.1", () => resolve());
+    });
+    this.satLoopbackServer = lo;
+
+    const lanHost = this.bridge && this.bridge.boundHost;
+    if (lanHost && lanHost !== "127.0.0.1" && lanHost !== "0.0.0.0") {
+      const lan = makeServer();
+      await new Promise((resolve) => {
+        lan.once("error", () => resolve());
+        lan.listen(port, lanHost, () => resolve());
+      });
+      this.satLanServer = lan;
+    }
+  }
+
+  async stopSatelliteServer() {
+    if (this.echoSatellite) {
+      try { this.echoSatellite.socket.destroy(); } catch (_e) { /* ignore */ }
+      this.echoSatellite = null;
+    }
+    if (this.satLoopbackServer) {
+      await new Promise((resolve) => this.satLoopbackServer.close(() => resolve()));
+      this.satLoopbackServer = null;
+    }
+    if (this.satLanServer) {
+      await new Promise((resolve) => this.satLanServer.close(() => resolve()));
+      this.satLanServer = null;
+    }
+  }
+
+  _handleSatelliteSocket(socket) {
+    const rawIp = socket.remoteAddress || "";
+    const peerIp = rawIp.startsWith("::ffff:") ? rawIp.slice(7) : rawIp;
+    if (this.bridge && !this.bridge._isIpAllowed(peerIp)) {
+      socket.destroy();
+      return;
+    }
+    socket.setNoDelay(true);
+
+    // Replace previous satellite cleanly
+    if (this.echoSatellite && this.echoSatellite.socket !== socket) {
+      try { this.echoSatellite.socket.destroy(); } catch (_e) { /* ignore */ }
+    }
+
+    const sat = {
+      socket,
+      name: "Echo Show 5",
+      ip: peerIp,
+      via: peerIp === "127.0.0.1" || peerIp === "::1" ? "USB" : "Wi-Fi"
+    };
+    this.echoSatellite = sat;
+    if (this.bridge) {
+      this.bridge.lastEvent = `Echo Voice Satellite connected (${sat.via})`;
+      this.bridge.onChange();
+    }
+
+    // Switch recognizer to Echo PCM mode immediately if voice is enabled!
+    if (this.settings.enabled && this.settings.audioSource !== "mac") {
+      this._restartRecognizer();
+    } else {
+      this.onChange();
+    }
+
+    let buf = Buffer.alloc(0);
+    socket.on("data", (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      while (buf.length >= 5) {
+        const msgType = buf[0];
+        const len = buf.readUInt32BE(1);
+        if (len > 524288) {
+          socket.destroy();
+          return;
+        }
+        if (buf.length < 5 + len) return;
+        const payload = buf.subarray(5, 5 + len);
+        buf = buf.subarray(5 + len);
+
+        if (msgType === MSG_HELLO) {
+          sat.name = payload.toString("utf8").replace(/[\x00-\x1f\x7f]/g, "").slice(0, 64) || "Echo Show 5";
+          this.onChange();
+        } else if (msgType === MSG_PCM) {
+          if (this.proc && this.procMode === "pcm" && !this._speaking && this.proc.stdin && !this.proc.stdin.destroyed) {
+            try {
+              this.proc.stdin.write(buildFrame(MSG_PCM, payload));
+            } catch (_e) {
+              // Ignore broken pipe
+            }
+          }
+        }
+      }
+    });
+
+    const onDisconnect = () => {
+      if (this.echoSatellite === sat) {
+        this.echoSatellite = null;
+        if (this.settings.enabled) {
+          this._restartRecognizer();
+        } else {
+          this.onChange();
+        }
+      }
+    };
+    socket.on("close", onDisconnect);
+    socket.on("error", onDisconnect);
+  }
+
+  _sendToEchoSatellite(msgType, payloadBuf) {
+    if (!this.echoSatellite || !this.echoSatellite.socket || this.echoSatellite.socket.destroyed) {
+      return false;
+    }
+    try {
+      this.echoSatellite.socket.write(buildFrame(msgType, payloadBuf));
+      return true;
+    } catch (_e) {
+      return false;
+    }
+  }
+
   async saveSettings(next) {
     const prev = { ...this.settings };
     this.settings = this._normalizeSettings({ ...this.settings, ...(next || {}) });
     fs.writeFileSync(this.settingsPath, JSON.stringify(this.settings, null, 2) + "\n", { mode: 0o600 });
 
     if (!this.settings.enabled) {
-      this.stop();
-    } else if (!prev.enabled || prev.locale !== this.settings.locale || !this.proc) {
-      this.stop();
-      this.start();
+      this.stopRecognizer();
+    } else if (
+      !prev.enabled ||
+      prev.locale !== this.settings.locale ||
+      prev.audioSource !== this.settings.audioSource ||
+      !this.proc
+    ) {
+      this._restartRecognizer();
     } else {
       this.onChange();
     }
     return this.getSettings();
+  }
+
+  _restartRecognizer() {
+    this.stopRecognizer();
+    this.start();
   }
 
   start() {
@@ -207,14 +481,23 @@ class MacDeckVoiceEngine {
       return;
     }
 
+    const mode = this._desiredHelperMode();
+    if (!mode) {
+      this.state = "waiting_echo";
+      this.lastError = "";
+      this.onChange();
+      return;
+    }
+
     this._stopping = false;
     this.lastError = "";
     this.state = "starting";
+    this.procMode = mode;
     this._handledOffset = 0;
     this._lastRawTranscript = "";
     this.onChange();
 
-    const child = spawn(this.helperPath, [this.settings.locale], {
+    const child = spawn(this.helperPath, [this.settings.locale, mode], {
       stdio: ["pipe", "pipe", "pipe"]
     });
     this.proc = child;
@@ -237,13 +520,13 @@ class MacDeckVoiceEngine {
     child.on("close", (code) => {
       if (this.proc === child) {
         this.proc = null;
+        this.procMode = null;
       }
       if (this._stopping || !this.settings.enabled) {
         this.state = "off";
         this.onChange();
         return;
       }
-      // Permission denial codes (1, 2, 3) should not spin-loop
       if (code === 1 || code === 2 || code === 3) {
         this.state = "error";
         this.onChange();
@@ -257,7 +540,7 @@ class MacDeckVoiceEngine {
     });
   }
 
-  stop() {
+  stopRecognizer() {
     this._stopping = true;
     this._clearTimers();
     if (this._restartTimer) {
@@ -265,19 +548,21 @@ class MacDeckVoiceEngine {
       this._restartTimer = null;
     }
     if (this.proc) {
-      try {
-        this.proc.stdin.write("QUIT\n");
-      } catch (_e) {
-        // Ignore
-      }
+      this._sendHelperCmd("QUIT");
       const p = this.proc;
       this.proc = null;
+      this.procMode = null;
       setTimeout(() => {
         try { p.kill("SIGTERM"); } catch (_e) { /* ignore */ }
       }, 250);
     }
     this.state = "off";
     this.onChange();
+  }
+
+  async stop() {
+    this.stopRecognizer();
+    await this.stopSatelliteServer();
   }
 
   _clearTimers() {
@@ -292,12 +577,15 @@ class MacDeckVoiceEngine {
   }
 
   _sendHelperCmd(cmd) {
-    if (this.proc && this.proc.stdin && !this.proc.stdin.destroyed) {
-      try {
+    if (!this.proc || !this.proc.stdin || this.proc.stdin.destroyed) return;
+    try {
+      if (this.procMode === "pcm") {
+        this.proc.stdin.write(buildFrame(MSG_CTRL, Buffer.from(cmd, "utf8")));
+      } else {
         this.proc.stdin.write(cmd + "\n");
-      } catch (_e) {
-        // Ignore
       }
+    } catch (_e) {
+      // Ignore broken pipe
     }
   }
 
@@ -313,20 +601,153 @@ class MacDeckVoiceEngine {
 
   _playWakeChime() {
     if (!this.settings.chimeEnabled) return;
+    if (this.settings.audioSource !== "mac" && this._sendToEchoSatellite(MSG_PLAY_CHIME, Buffer.alloc(0))) {
+      return;
+    }
     const soundPath = "/System/Library/Sounds/Tink.aiff";
     if (fs.existsSync(soundPath)) {
       execFile("/usr/bin/afplay", [soundPath], () => {});
     }
   }
 
-  speak(text, force = false) {
-    const clean = String(text || "").replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 240);
-    if (!clean) return Promise.resolve();
+  async _synthesizePiperWav(text) {
+    const voices = this.listPiperVoices();
+    const chosen = voices.find((v) => v.id === this.settings.piperVoice) || voices[0];
+    if (!chosen) return null;
+    const tmpWav = path.join(os.tmpdir(), "mds_piper_" + crypto.randomBytes(6).toString("hex") + ".wav");
+    try {
+      const ok = await new Promise((resolve) => {
+        const child = spawn(
+          this.piperPythonPath,
+          ["-m", "piper", "-m", chosen.modelPath, "--output_file", tmpWav],
+          { stdio: ["pipe", "ignore", "ignore"] }
+        );
+        const timer = setTimeout(() => {
+          try { child.kill("SIGKILL"); } catch (_e) { /* ignore */ }
+          resolve(false);
+        }, 12000);
+        child.on("error", () => { clearTimeout(timer); resolve(false); });
+        child.on("close", (code) => { clearTimeout(timer); resolve(code === 0); });
+        child.stdin.end(text + "\n", "utf8");
+      });
+      if (!ok || !fs.existsSync(tmpWav)) return null;
+      return { buf: fs.readFileSync(tmpWav), ext: ".wav" };
+    } finally {
+      try { if (fs.existsSync(tmpWav)) fs.unlinkSync(tmpWav); } catch (_e) { /* ignore */ }
+    }
+  }
+
+  async _synthesizeOpenAiMp3(text) {
+    const key = this.settings.openaiApiKey;
+    if (!key) return null;
+    const resp = await fetch("https://api.openai.com/v1/audio/speech", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + key,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: "gpt-4o-mini-tts",
+        voice: this.settings.openaiVoice || "nova",
+        input: text,
+        response_format: "mp3"
+      }),
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!resp.ok) return null;
+    return { buf: Buffer.from(await resp.arrayBuffer()), ext: ".mp3" };
+  }
+
+  async _synthesizeElevenLabsMp3(text) {
+    const key = this.settings.elevenApiKey;
+    const voiceId = this.settings.elevenVoiceId;
+    if (!key || !ELEVEN_VOICE_ID_RE.test(voiceId)) return null;
+    const resp = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+      method: "POST",
+      headers: {
+        "xi-api-key": key,
+        "Content-Type": "application/json",
+        Accept: "audio/mpeg"
+      },
+      body: JSON.stringify({
+        text,
+        model_id: "eleven_flash_v2_5"
+      }),
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!resp.ok) return null;
+    return { buf: Buffer.from(await resp.arrayBuffer()), ext: ".mp3" };
+  }
+
+  async _synthesizeMacOsWav(text) {
+    const id = crypto.randomBytes(6).toString("hex");
+    const tmpAiff = path.join(os.tmpdir(), "mds_say_" + id + ".aiff");
+    const tmpWav = path.join(os.tmpdir(), "mds_say_" + id + ".wav");
+    const args = ["-r", String(this.settings.speakRate), "-o", tmpAiff];
+    if (this.settings.voiceName && this.settings.voiceName !== "Default" && ALLOWED_MACOS_VOICE_IDS.has(this.settings.voiceName)) {
+      args.push("-v", this.settings.voiceName);
+    }
+    args.push("--", text);
+    try {
+      const okSay = await new Promise((resolve) => {
+        execFile("/usr/bin/say", args, { timeout: 10000 }, (err) => resolve(!err));
+      });
+      if (!okSay || !fs.existsSync(tmpAiff)) return null;
+      const okConv = await new Promise((resolve) => {
+        execFile("/usr/bin/afconvert", ["-f", "WAVE", "-d", "LEI16@22050", tmpAiff, tmpWav], { timeout: 8000 }, (err) => resolve(!err));
+      });
+      if (!okConv || !fs.existsSync(tmpWav)) return null;
+      return { buf: fs.readFileSync(tmpWav), ext: ".wav" };
+    } finally {
+      try { if (fs.existsSync(tmpAiff)) fs.unlinkSync(tmpAiff); } catch (_e) { /* ignore */ }
+      try { if (fs.existsSync(tmpWav)) fs.unlinkSync(tmpWav); } catch (_e) { /* ignore */ }
+    }
+  }
+
+  async _synthesizeAudio(text) {
+    try {
+      if (this.settings.ttsProvider === "openai" && this.settings.openaiApiKey) {
+        const out = await this._synthesizeOpenAiMp3(text);
+        if (out) return out;
+      } else if (this.settings.ttsProvider === "elevenlabs" && this.settings.elevenApiKey) {
+        const out = await this._synthesizeElevenLabsMp3(text);
+        if (out) return out;
+      } else if (this.settings.ttsProvider === "piper") {
+        const out = await this._synthesizePiperWav(text);
+        if (out) return out;
+      }
+    } catch (_e) {
+      // Fall through to local fallback
+    }
+    // Fallback to Piper if installed, else macOS say
+    if (this.settings.ttsProvider !== "piper" && this.listPiperVoices().length > 0) {
+      const p = await this._synthesizePiperWav(text);
+      if (p) return p;
+    }
+    return this._synthesizeMacOsWav(text);
+  }
+
+  async _playAudioOnMac(buf, ext) {
+    const tmp = path.join(os.tmpdir(), "mds_play_" + crypto.randomBytes(6).toString("hex") + (ext || ".wav"));
+    try {
+      fs.writeFileSync(tmp, buf);
+      await new Promise((resolve) => {
+        execFile("/usr/bin/afplay", [tmp], { timeout: 20000 }, () => resolve());
+      });
+    } finally {
+      try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch (_e) { /* ignore */ }
+    }
+  }
+
+  async speak(text, force = false) {
+    const clean = String(text || "").replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 260);
+    if (!clean) return;
     this.lastReply = clean;
     if (!force && !this.settings.replyEnabled) {
       this.onChange();
-      return Promise.resolve();
+      return;
     }
+
     this._speaking = true;
     const prevState = this.state;
     if (this.proc) {
@@ -335,29 +756,31 @@ class MacDeckVoiceEngine {
     }
     this.onChange();
 
-    const args = ["-r", String(this.settings.speakRate)];
-    if (this.settings.voiceName && this.settings.voiceName !== "Default" && ALLOWED_VOICE_IDS.has(this.settings.voiceName)) {
-      args.push("-v", this.settings.voiceName);
+    try {
+      const audio = await this._synthesizeAudio(clean);
+      if (audio && audio.buf && audio.buf.length > 0) {
+        const sendToEcho = this.settings.audioSource !== "mac" && Boolean(this.echoSatellite);
+        if (sendToEcho && this._sendToEchoSatellite(MSG_PLAY_AUDIO, audio.buf)) {
+          const waitMs = estimateAudioDurationMs(audio.buf);
+          await new Promise((r) => setTimeout(r, waitMs));
+        } else {
+          await this._playAudioOnMac(audio.buf, audio.ext);
+        }
+      }
+    } finally {
+      setTimeout(() => {
+        this._speaking = false;
+        if (this.proc && this.settings.enabled && !this._stopping) {
+          this._handledOffset = 0;
+          this._lastRawTranscript = "";
+          this.state = "listening";
+          this._sendHelperCmd("RESUME");
+        } else {
+          this.state = prevState === "speaking" ? "off" : prevState;
+        }
+        this.onChange();
+      }, 260);
     }
-    args.push("--", clean);
-
-    return new Promise((resolve) => {
-      execFile("/usr/bin/say", args, { timeout: 15000 }, () => {
-        setTimeout(() => {
-          this._speaking = false;
-          if (this.proc && this.settings.enabled && !this._stopping) {
-            this._handledOffset = 0;
-            this._lastRawTranscript = "";
-            this.state = "listening";
-            this._sendHelperCmd("RESUME");
-          } else {
-            this.state = prevState === "speaking" ? "off" : prevState;
-          }
-          this.onChange();
-          resolve();
-        }, 280);
-      });
-    });
   }
 
   _handleHelperLine(line) {
@@ -405,7 +828,6 @@ class MacDeckVoiceEngine {
     this.onChange();
 
     if (!initialCommand) {
-      // Fresh speech buffer so the next words are strictly the command
       this._handledOffset = 0;
       this._lastRawTranscript = "";
       this._sendHelperCmd("ROTATE");
@@ -446,7 +868,6 @@ class MacDeckVoiceEngine {
     const norm = normalizeSpeech(rawText);
     if (!norm) return;
 
-    // Reset handled offset when Apple Speech rotates to a fresh buffer
     if (norm.length < this._handledOffset || !norm.startsWith(this._lastRawTranscript.slice(0, Math.min(8, this._handledOffset)))) {
       this._handledOffset = 0;
     }
@@ -458,7 +879,6 @@ class MacDeckVoiceEngine {
     this.lastHeard = fresh;
 
     if (this.state === "awake") {
-      // Strip wake word if user repeated it
       const variants = buildWakeVariants(this.settings.wakePhrase);
       let cleaned = fresh;
       for (const v of variants) {
@@ -482,7 +902,6 @@ class MacDeckVoiceEngine {
       return;
     }
 
-    // Listening mode: look for any wake phrase variant inside `fresh`
     const variants = buildWakeVariants(this.settings.wakePhrase);
     for (const v of variants) {
       const idx = fresh.lastIndexOf(v);
@@ -581,16 +1000,13 @@ class MacDeckVoiceEngine {
     let reply = "";
     let actionSummary = "";
 
-    // 1. Greetings / polite responses
     if (/^(hello|hi|hey|are you there)$/.test(cmd)) {
-      reply = "Hello! I'm listening and ready.";
+      reply = "Hello! I'm right here on your Echo Show and ready to help.";
       actionSummary = "Greeting";
     } else if (/^(thank you|thanks|cheers)$/.test(cmd)) {
       reply = "You're welcome!";
       actionSummary = "Ack";
-    }
-    // 2. Time & Date & System Stats
-    else if (/(what time is it|whats the time|tell me the time|^time$)/.test(cmd)) {
+    } else if (/(what time is it|whats the time|tell me the time|^time$)/.test(cmd)) {
       const now = new Date();
       const timeStr = now.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" });
       reply = "It is " + timeStr + ".";
@@ -604,32 +1020,24 @@ class MacDeckVoiceEngine {
       const stats = this.bridge._computeSystemStats();
       reply = `CPU is at ${stats.cpuPct} percent, and memory is at ${stats.ramPct} percent.`;
       actionSummary = `Stats (CPU ${stats.cpuPct}%, RAM ${stats.ramPct}%)`;
-    }
-    // 3. Voice dictation ("type ..." / "dictate ...")
-    else if (/^(type|dictate|write)\s+(.+)$/.test(cmd)) {
+    } else if (/^(type|dictate|write)\s+(.+)$/.test(cmd)) {
       const textToType = rawCommand.replace(/^(type|dictate|write)\s+/i, "").trim();
       const res = await this.bridge._execSnippet({ text: textToType, pressEnter: false });
       reply = res.ok ? "Typed." : "Please grant Accessibility permission for typing.";
       actionSummary = res.ok ? "Dictated text" : "Accessibility needed";
-    }
-    // 4. Web search ("search for ..." / "google ...")
-    else if (/^(search for|search|google)\s+(.+)$/.test(cmd)) {
+    } else if (/^(search for|search|google)\s+(.+)$/.test(cmd)) {
       const query = rawCommand.replace(/^(search for|search|google)\s+/i, "").trim();
       const searchUrl = "https://www.google.com/search?q=" + encodeURIComponent(query);
       execFile("/usr/bin/open", [searchUrl], () => {});
       reply = "Searching for " + query + ".";
       actionSummary = "Web search: " + query;
-    }
-    // 5. Set exact volume ("set volume to 50" / "volume 40")
-    else if (/^(set )?volume( to)? (\d{1,3})(\s*percent)?$/.test(cmd)) {
+    } else if (/^(set )?volume( to)? (\d{1,3})(\s*percent)?$/.test(cmd)) {
       const m = /^(set )?volume( to)? (\d{1,3})/.exec(cmd);
       const lvl = Math.max(0, Math.min(100, Number.parseInt(m[3], 10)));
       execFile("/usr/bin/osascript", ["-e", `set volume output muted false\nset volume output volume ${lvl}`], () => {});
       reply = `Volume set to ${lvl} percent.`;
       actionSummary = `Volume ${lvl}%`;
-    }
-    // 6. Media & System Controls
-    else if (/^(mute|unmute|toggle mute|mute volume|mute sound)$/.test(cmd)) {
+    } else if (/^(mute|unmute|toggle mute|mute volume|mute sound)$/.test(cmd)) {
       await this.bridge._execSingleAction({ type: "media", cmd: "mute" }, this.bridge.config.default_page);
       reply = "Toggled mute.";
       actionSummary = "Mute toggled";
@@ -665,9 +1073,7 @@ class MacDeckVoiceEngine {
       await this.bridge._execSingleAction({ type: "media", cmd: "sleep_display" }, this.bridge.config.default_page);
       reply = "Putting display to sleep.";
       actionSummary = "Sleep display";
-    }
-    // 7. Page switching ("switch to dev" / "show emails" / "go home" / "show all pages")
-    else if (/^(switch to|go to|show|open page)\s+(.+)$/.test(cmd) || /^(go home|all pages|show pages)$/.test(cmd)) {
+    } else if (/^(switch to|go to|show|open page)\s+(.+)$/.test(cmd) || /^(go home|all pages|show pages)$/.test(cmd)) {
       const targetRaw = /^(go home)$/.test(cmd)
         ? this.bridge.config.default_page
         : (/^(all pages|show pages)$/.test(cmd) ? "__pages__" : cmd.replace(/^(switch to|go to|show|open page)\s+/, ""));
@@ -679,7 +1085,6 @@ class MacDeckVoiceEngine {
       }
     }
 
-    // 8. Apple Shortcuts ("run shortcut <name>")
     if (!reply && /^(run shortcut|shortcut)\s+(.+)$/.test(cmd)) {
       const scQuery = cmd.replace(/^(run shortcut|shortcut)\s+/, "").trim();
       const shortcuts = await listMacShortcuts();
@@ -692,7 +1097,6 @@ class MacDeckVoiceEngine {
       }
     }
 
-    // 9. Match any custom tile on any page of the user's deck (routines, webhooks, hotkeys, apps, URLs!)
     if (!reply) {
       const stripped = cmd.replace(/^(open|launch|start|run|trigger|press|tap)\s+/, "").trim();
       const tileMatch = this._findMatchingTile(stripped);
@@ -706,7 +1110,6 @@ class MacDeckVoiceEngine {
       }
     }
 
-    // 10. Open any installed Mac app ("open Photoshop", "launch Spotify", etc.)
     if (!reply) {
       const appQuery = cmd.replace(/^(open|launch|start|switch to)\s+/, "").trim();
       const matchedApp = this._findMatchingApp(appQuery);
@@ -721,7 +1124,6 @@ class MacDeckVoiceEngine {
       }
     }
 
-    // 11. Quick websites ("open youtube", "open gmail", "open affinity smart ai")
     if (!reply) {
       const siteQuery = cmd.replace(/^(open|go to|launch|visit)\s+/, "").trim();
       const site = QUICK_SITES[siteQuery];
@@ -732,9 +1134,8 @@ class MacDeckVoiceEngine {
       }
     }
 
-    // 12. Fallback
     if (!reply) {
-      reply = `Sorry, I didn't recognize "${rawCommand}".`;
+      reply = `Sorry, I didn't catch that command.`;
       actionSummary = "Unrecognized: " + rawCommand;
     }
 
@@ -751,7 +1152,9 @@ class MacDeckVoiceEngine {
 
 module.exports = {
   MacDeckVoiceEngine,
-  ALLOWED_VOICES,
+  OPENAI_VOICES,
+  ELEVENLABS_VOICES,
+  MACOS_VOICES,
   ALLOWED_LOCALES,
   buildWakeVariants,
   normalizeSpeech
