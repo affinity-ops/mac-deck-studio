@@ -2,6 +2,7 @@
 
 const { execFile, spawn } = require("child_process");
 const crypto = require("crypto");
+const dns = require("dns");
 const fs = require("fs");
 const net = require("net");
 const os = require("os");
@@ -60,10 +61,10 @@ const ALLOWED_CONVERSATION_MODES = new Set(["followup", "always", "wake_only"]);
 const ALLOWED_AI_PROVIDERS = new Set(["off", "gemini", "groq", "openai", "ollama"]);
 const AI_PROVIDERS = [
   { id: "off", label: "Off (Mac Commands, Weather, News & Facts)" },
-  { id: "gemini", label: "Google Gemini 2.5 Flash (Fast · Free API Key)" },
-  { id: "groq", label: "Groq Llama 3.3 70B (~250ms · Free API Key)" },
-  { id: "openai", label: "OpenAI GPT-4o Mini (Uses OpenAI Key)" },
-  { id: "ollama", label: "Local Ollama AI (100% Offline · 127.0.0.1)" }
+  { id: "gemini", label: "Google Gemini 2.5 Flash (API Key)" },
+  { id: "groq", label: "Groq Llama 3.3 70B (~250ms · API Key)" },
+  { id: "openai", label: "OpenAI GPT-4o Mini (API Key)" },
+  { id: "ollama", label: "Local Ollama AI (100% Free & Offline · 127.0.0.1)" }
 ];
 const ALLOWED_LOCALE_IDS = new Set(ALLOWED_LOCALES.map((l) => l.id));
 const ALLOWED_MACOS_VOICE_IDS = new Set(MACOS_VOICES.map((v) => v.id));
@@ -2016,28 +2017,113 @@ class MacDeckVoiceEngine {
     return cleaned || "Echo";
   }
 
-  _buildAiSystemPrompt(webContext) {
+  _isPrivateOrLocalIp(ip) {
+    if (!ip) return true;
+    const clean = String(ip).replace(/^::ffff:/i, "");
+    if (clean === "::1" || clean === "::" || clean === "0.0.0.0") return true;
+    if (/^(fe80|fc|fd)/i.test(clean)) return true;
+    const parts = clean.split(".").map(Number);
+    if (parts.length === 4 && parts.every((n) => Number.isFinite(n) && n >= 0 && n <= 255)) {
+      if (parts[0] === 10 || parts[0] === 127 || parts[0] === 0) return true;
+      if (parts[0] === 169 && parts[1] === 254) return true;
+      if (parts[0] === 192 && parts[1] === 168) return true;
+      if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
+      if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true;
+    }
+    return false;
+  }
+
+  async _fetchPublicPageExcerpt(rawUrl) {
+    try {
+      const parsed = new URL(String(rawUrl || ""));
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+      const host = parsed.hostname.toLowerCase();
+      if (!host || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) return "";
+      // Skip Google News redirect wrapper URLs & binary downloads
+      if (host === "news.google.com" || /\.(pdf|zip|dmg|exe|png|jpg|jpeg|mp4|mp3)$/i.test(parsed.pathname)) return "";
+      if (net.isIP(host) && this._isPrivateOrLocalIp(host)) return "";
+
+      const resolved = await dns.promises.lookup(host, { all: true });
+      if (!resolved.length || resolved.some((r) => this._isPrivateOrLocalIp(r.address))) return "";
+
+      const resp = await fetch(parsed.toString(), {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+          Accept: "text/html, text/plain"
+        },
+        redirect: "error",
+        signal: AbortSignal.timeout(2400)
+      });
+      if (!resp.ok) return "";
+      const ctype = String(resp.headers.get("content-type") || "").toLowerCase();
+      if (!ctype.includes("text/html") && !ctype.includes("text/plain")) return "";
+
+      const reader = resp.body && resp.body.getReader ? resp.body.getReader() : null;
+      let html = "";
+      if (reader) {
+        const decoder = new TextDecoder("utf-8", { fatal: false });
+        let total = 0;
+        while (total < 160000) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          html += decoder.decode(value, { stream: true });
+        }
+        try { reader.cancel(); } catch (_e) { /* ignore */ }
+      } else {
+        html = (await resp.text()).slice(0, 160000);
+      }
+
+      const stripped = html
+        .replace(/<(script|style|noscript|svg|nav|header|footer|aside|form)[\s\S]*?<\/\1>/gi, " ");
+      const metaDesc =
+        /<meta[^>]+name=["']description["'][^>]+content=["']([^"']{20,300})["']/i.exec(stripped) ||
+        /<meta[^>]+content=["']([^"']{20,300})["'][^>]+name=["']description["']/i.exec(stripped);
+      const pMatches = stripped.match(/<p\b[^>]*>[\s\S]*?<\/p>/gi) || [];
+      const paras = [];
+      if (metaDesc && metaDesc[1]) {
+        paras.push(decodeXmlEntities(metaDesc[1]));
+      }
+      for (const p of pMatches) {
+        const txt = decodeXmlEntities(p);
+        if (txt.length >= 45 && !/cookie|privacy policy|accept all|subscribe now|sign in/i.test(txt)) {
+          paras.push(txt);
+          if (paras.join(" ").length >= 850) break;
+        }
+      }
+      return paras.join(" ").slice(0, 900).trim();
+    } catch (_e) {
+      return "";
+    }
+  }
+
+  _buildGroundedUserTurn(userText, webContext) {
+    if (!webContext) return userText;
+    const now = new Date();
+    const dateStr = now.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+    return (
+      `[LIVE INTERNET SEARCH RESULTS FETCHED RIGHT NOW — ${dateStr}]\n` +
+      `${webContext}\n\n` +
+      `Answer my question directly using the live internet results above in 1 to 2 natural spoken sentences (do NOT say you lack internet access — the live results are right above):\n` +
+      `${userText}`
+    );
+  }
+
+  _buildAiSystemPrompt(hasWebContext) {
     const now = new Date();
     const dateStr = now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     const timeStr = now.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" });
     const name = this._getAssistantName();
-    let prompt =
+    return (
       `You are ${name}, a knowledgeable, friendly British AI voice and research assistant. ` +
       `Current local date and time: ${dateStr}, ${timeStr}. ` +
-      "You can answer general knowledge, research, science, tech, business, history, and current-events questions — never say you are limited to Mac Deck Studio. " +
-      "CRITICAL ACCURACY RULE: Only state facts you are genuinely certain of or that directly appear in the retrieved web results below. " +
-      "If you do not recognise a brand, name, or topic (or have no relevant web results for it), NEVER guess or invent a pop band, movie, musical, or company — honestly say you couldn't find reliable information on it and ask if you misheard the name. " +
-      "Keep every reply brief and conversational: 1 to 2 short spoken sentences (under 40 words) with natural punctuation. " +
-      "Never use markdown, asterisks, bullet points, numbered lists, URLs, or emojis.";
-    if (webContext) {
-      prompt +=
-        "\n\nVerified live web results retrieved right now (use ONLY results that directly answer the user's question):\n" +
-        webContext;
-    } else {
-      prompt +=
-        "\n\nNo verified live web results matched this query. If the user is asking about a specific niche brand, website, or recent event you aren't certain about, say honestly that you couldn't find reliable live info on it.";
-    }
-    return prompt;
+      "You have live internet search integrated via Mac Deck Studio — when live web results are attached to the user's message, trust and use them to answer directly, and NEVER say you lack real-time internet access. " +
+      "CRITICAL ACCURACY RULE: Only state facts you are genuinely certain of or that directly appear in the attached web results. " +
+      "If no relevant web results are attached and you do not recognise a brand, name, or recent event, NEVER invent a pop band, movie, musical, or company — honestly say you couldn't find reliable information on it. " +
+      "Keep every reply brief and conversational: 1 to 2 short spoken sentences (under 45 words) with natural punctuation. " +
+      "Never use markdown, asterisks, bullet points, numbered lists, URLs, or emojis." +
+      (hasWebContext ? "" : " No live web results matched this turn.")
+    );
   }
 
   _repairQueryEntities(raw) {
@@ -2216,7 +2302,18 @@ class MacDeckVoiceEngine {
       }
     }
 
-    const context = snippets.join("\n").slice(0, 1250);
+    // Fetch clean readable excerpt from the top direct webpage (non-Google-News-wrapper) for deeper facts
+    const directCandidate = ordered.find(
+      (it) => it && it.url && /^https?:\/\//i.test(it.url) && !/news\.google\.com/i.test(it.url) && !/wikipedia\.org/i.test(it.url)
+    );
+    if (directCandidate) {
+      const pageExcerpt = await this._fetchPublicPageExcerpt(directCandidate.url);
+      if (pageExcerpt && this._isSnippetRelevant(queryKeywords, "", pageExcerpt)) {
+        snippets.unshift(`[Page Excerpt: ${new URL(directCandidate.url).hostname}] ${pageExcerpt}`);
+      }
+    }
+
+    const context = snippets.join("\n").slice(0, 1600);
     return { context, topUrl };
   }
 
@@ -2239,12 +2336,13 @@ class MacDeckVoiceEngine {
     const key = this.settings.geminiApiKey;
     if (!key) return { ok: false, error: "Add your Gemini API key in Voice Settings to chat with Gemini." };
     const model = this.settings.aiModel || "gemini-2.5-flash";
+    const groundedUser = this._buildGroundedUserTurn(userText, webContext);
     const contents = [
       ...this._chatHistory.slice(-12).map((m) => ({
         role: m.role === "assistant" ? "model" : "user",
         parts: [{ text: m.content }]
       })),
-      { role: "user", parts: [{ text: userText }] }
+      { role: "user", parts: [{ text: groundedUser }] }
     ];
     try {
       const resp = await fetch(
@@ -2256,11 +2354,11 @@ class MacDeckVoiceEngine {
             "x-goog-api-key": key
           },
           body: JSON.stringify({
-            system_instruction: { parts: [{ text: this._buildAiSystemPrompt(webContext) }] },
+            system_instruction: { parts: [{ text: this._buildAiSystemPrompt(Boolean(webContext)) }] },
             contents,
             generationConfig: {
               maxOutputTokens: 130,
-              temperature: 0.7,
+              temperature: 0.6,
               thinkingConfig: { thinkingBudget: 0 }
             }
           }),
@@ -2286,10 +2384,11 @@ class MacDeckVoiceEngine {
 
   async _askOpenAiCompat(endpoint, apiKey, model, label, userText, webContext) {
     if (!apiKey) return { ok: false, error: `Add your ${label} API key in Voice Settings to enable AI chat.` };
+    const groundedUser = this._buildGroundedUserTurn(userText, webContext);
     const messages = [
-      { role: "system", content: this._buildAiSystemPrompt(webContext) },
+      { role: "system", content: this._buildAiSystemPrompt(Boolean(webContext)) },
       ...this._chatHistory.slice(-12),
-      { role: "user", content: userText }
+      { role: "user", content: groundedUser }
     ];
     try {
       const resp = await fetch(endpoint, {
@@ -2302,7 +2401,7 @@ class MacDeckVoiceEngine {
           model,
           messages,
           max_tokens: 130,
-          temperature: 0.7
+          temperature: 0.6
         }),
         signal: AbortSignal.timeout(9000)
       });
@@ -2340,10 +2439,11 @@ class MacDeckVoiceEngine {
       }
       if (!modelName) return { ok: false, error: null };
 
+      const groundedUser = this._buildGroundedUserTurn(userText, webContext);
       const messages = [
-        { role: "system", content: this._buildAiSystemPrompt(webContext) },
+        { role: "system", content: this._buildAiSystemPrompt(Boolean(webContext)) },
         ...this._chatHistory.slice(-8),
-        { role: "user", content: userText }
+        { role: "user", content: groundedUser }
       ];
       const chatResp = await fetch("http://127.0.0.1:11434/api/chat", {
         method: "POST",
@@ -2352,7 +2452,7 @@ class MacDeckVoiceEngine {
           model: modelName,
           stream: false,
           keep_alive: "30m",
-          options: { num_predict: 95, temperature: 0.7 },
+          options: { num_predict: 95, temperature: 0.5 },
           messages
         }),
         signal: AbortSignal.timeout(28000)
@@ -2449,6 +2549,17 @@ class MacDeckVoiceEngine {
       return {
         reply: "Doing great, thanks! What can I open or do for you?",
         actionSummary: "Chitchat",
+        keepAwake: true
+      };
+    }
+
+    if (/(do you have|have you got|are you connected to).*(internet|web|online)/.test(cmd)) {
+      const online = this.settings.aiWebSearchEnabled !== false;
+      return {
+        reply: online
+          ? "Yes, I have live web search enabled through Mac Deck Studio. What would you like me to look up?"
+          : "Web search is currently switched off in Voice Settings, though I can still check weather, BBC news, and control your Mac.",
+        actionSummary: "Internet status",
         keepAwake: true
       };
     }

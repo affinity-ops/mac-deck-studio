@@ -5,6 +5,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.7.3] — 2026-12-02
+
+### Improved
+- **Real Webpage Reading & User-Turn Web Grounding for Local Ollama (`voice-engine.js`):**
+  - Automatically fetches a clean, readable text excerpt from the top matching public webpage (strictly SSRF-protected against private/local IPs, DNS rebinding, redirects, and oversized bodies) so 100% free local Ollama models receive real article facts rather than bare headlines.
+  - Injects live internet research directly into the **user turn** (while keeping clean conversation history) so small local models like `llama3.2` reliably use live web facts instead of reverting to their baked-in *"I don't have real-time internet access"* refusal.
+  - Added direct spoken handling for *"do you have internet access?"* and updated cloud API provider labels in the Voice panel (`API Key` instead of `Free API Key`).
+
+---
+
 ## [1.7.2] — 2026-12-02
 
 ### Added
