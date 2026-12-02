@@ -56,6 +56,14 @@ const ALLOWED_LOCALES = [
 const ALLOWED_TTS_PROVIDERS = new Set(["piper", "openai", "elevenlabs", "macos"]);
 const ALLOWED_AUDIO_SOURCES = new Set(["echo", "auto", "mac"]);
 const ALLOWED_CONVERSATION_MODES = new Set(["followup", "always", "wake_only"]);
+const ALLOWED_AI_PROVIDERS = new Set(["off", "gemini", "groq", "openai", "ollama"]);
+const AI_PROVIDERS = [
+  { id: "off", label: "Off (Mac Commands, Weather, News & Facts)" },
+  { id: "gemini", label: "Google Gemini 2.5 Flash (Fast · Free API Key)" },
+  { id: "groq", label: "Groq Llama 3.3 70B (~250ms · Free API Key)" },
+  { id: "openai", label: "OpenAI GPT-4o Mini (Uses OpenAI Key)" },
+  { id: "ollama", label: "Local Ollama AI (100% Offline · 127.0.0.1)" }
+];
 const ALLOWED_LOCALE_IDS = new Set(ALLOWED_LOCALES.map((l) => l.id));
 const ALLOWED_MACOS_VOICE_IDS = new Set(MACOS_VOICES.map((v) => v.id));
 const ALLOWED_OPENAI_VOICE_IDS = new Set(OPENAI_VOICES.map((v) => v.id));
@@ -468,6 +476,12 @@ class MacDeckVoiceEngine {
     const openaiVoice = ALLOWED_OPENAI_VOICE_IDS.has(raw.openaiVoice) ? raw.openaiVoice : "nova";
     const openaiApiKey = typeof raw.openaiApiKey === "string" ? raw.openaiApiKey.trim().slice(0, 256) : "";
     const elevenApiKey = typeof raw.elevenApiKey === "string" ? raw.elevenApiKey.trim().slice(0, 256) : "";
+    const geminiApiKey = typeof raw.geminiApiKey === "string" ? raw.geminiApiKey.trim().slice(0, 256) : "";
+    const groqApiKey = typeof raw.groqApiKey === "string" ? raw.groqApiKey.trim().slice(0, 256) : "";
+    const aiModel = typeof raw.aiModel === "string" ? raw.aiModel.replace(/[^a-zA-Z0-9._:/-]/g, "").slice(0, 80) : "";
+    let aiProvider = ALLOWED_AI_PROVIDERS.has(raw.aiProvider)
+      ? raw.aiProvider
+      : (raw.ollamaChatEnabled ? "ollama" : "off");
     const elevenVoiceId = typeof raw.elevenVoiceId === "string" && ELEVEN_VOICE_ID_RE.test(raw.elevenVoiceId.trim())
       ? raw.elevenVoiceId.trim()
       : ELEVENLABS_VOICES[0].id;
@@ -483,7 +497,11 @@ class MacDeckVoiceEngine {
       wakePhrase: wakeClean,
       audioSource,
       conversationMode,
-      ollamaChatEnabled: Boolean(raw.ollamaChatEnabled),
+      aiProvider,
+      geminiApiKey,
+      groqApiKey,
+      aiModel,
+      ollamaChatEnabled: aiProvider === "ollama",
       ttsProvider,
       piperVoice,
       openaiVoice,
@@ -504,6 +522,7 @@ class MacDeckVoiceEngine {
       ...this.settings,
       piperInstalled: piperVoices.length > 0,
       piperVoices: piperVoices.map((v) => ({ id: v.id, label: v.label })),
+      aiProviders: AI_PROVIDERS,
       openaiVoices: OPENAI_VOICES,
       elevenVoices: ELEVENLABS_VOICES,
       availableVoices: MACOS_VOICES,
@@ -518,7 +537,8 @@ class MacDeckVoiceEngine {
       state: this.state,
       wakePhrase: this.settings.wakePhrase,
       conversationMode: this.settings.conversationMode,
-      ollamaChatEnabled: this.settings.ollamaChatEnabled,
+      aiProvider: this.settings.aiProvider,
+      ollamaChatEnabled: this.settings.aiProvider === "ollama",
       audioSource: this.settings.audioSource,
       activeInput: this.procMode === "pcm" ? "Echo Show 5" : (this.procMode === "mic" ? "Mac Mic" : "None"),
       ttsProvider: this.settings.ttsProvider,
@@ -1251,7 +1271,7 @@ class MacDeckVoiceEngine {
   }
 
   async speak(text, force = false, keepAwake = null) {
-    const clean = String(text || "").replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 260);
+    const clean = String(text || "").replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 460);
     if (!clean) {
       this._enterStandbyOrFollowup(keepAwake);
       return;
@@ -1930,55 +1950,190 @@ class MacDeckVoiceEngine {
     this._activeTimers.push({ id, label: label || "", endsAt, handle });
   }
 
-  async _askLocalOllama(userText) {
-    if (!this.settings.ollamaChatEnabled) return null;
-    try {
-      const tagsResp = await fetch("http://127.0.0.1:11434/api/tags", {
-        signal: AbortSignal.timeout(1500)
-      });
-      if (!tagsResp.ok) return null;
-      const tagsData = await tagsResp.json();
-      const models = Array.isArray(tagsData && tagsData.models) ? tagsData.models : [];
-      if (!models.length || !models[0].name) return null;
-      const modelName = String(models[0].name);
+  _buildAiSystemPrompt() {
+    const now = new Date();
+    const dateStr = now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    const timeStr = now.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" });
+    return (
+      "You are Echo, a warm, natural, witty British voice assistant running on Mac Deck Studio. " +
+      `Current local date and time: ${dateStr}, ${timeStr}. ` +
+      "Keep every reply concise and conversational: 1 to 3 short spoken sentences (under 55 words) suitable to be read aloud. " +
+      "Never use markdown, asterisks, bullet points, numbered lists, URLs, or emojis."
+    );
+  }
 
-      const history = this._chatHistory.slice(-6);
-      const messages = [
+  _cleanSpokenAiText(raw) {
+    return String(raw || "")
+      .replace(/[*_`#>-]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 440);
+  }
+
+  _recordChatTurn(userText, answer) {
+    this._chatHistory.push({ role: "user", content: userText }, { role: "assistant", content: answer });
+    if (this._chatHistory.length > 20) {
+      this._chatHistory = this._chatHistory.slice(-20);
+    }
+  }
+
+  async _askGemini(userText) {
+    const key = this.settings.geminiApiKey;
+    if (!key) return { ok: false, error: "Add your Gemini API key in Voice Settings to chat with Gemini." };
+    const model = this.settings.aiModel || "gemini-2.5-flash";
+    const contents = [
+      ...this._chatHistory.slice(-12).map((m) => ({
+        role: m.role === "assistant" ? "model" : "user",
+        parts: [{ text: m.content }]
+      })),
+      { role: "user", parts: [{ text: userText }] }
+    ];
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
         {
-          role: "system",
-          content: "You are Echo, a warm, concise British desktop voice assistant running on Mac Deck Studio. Reply in 1 to 2 short, natural spoken sentences under 35 words. Never use markdown, bullet lists, or emojis."
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": key
+          },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: this._buildAiSystemPrompt() }] },
+            contents,
+            generationConfig: {
+              maxOutputTokens: 120,
+              temperature: 0.7,
+              thinkingConfig: { thinkingBudget: 0 }
+            }
+          }),
+          signal: AbortSignal.timeout(9000)
+        }
+      );
+      if (!resp.ok) {
+        if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
+          return { ok: false, error: "Gemini API key was rejected. Check it in Voice Settings." };
+        }
+        return { ok: false, error: null };
+      }
+      const data = await resp.json();
+      const parts = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts;
+      const text = this._cleanSpokenAiText(Array.isArray(parts) ? parts.map((p) => p.text || "").join(" ") : "");
+      if (!text) return { ok: false, error: null };
+      this._recordChatTurn(userText, text);
+      return { ok: true, text, label: "Gemini" };
+    } catch (_e) {
+      return { ok: false, error: null };
+    }
+  }
+
+  async _askOpenAiCompat(endpoint, apiKey, model, label, userText) {
+    if (!apiKey) return { ok: false, error: `Add your ${label} API key in Voice Settings to enable AI chat.` };
+    const messages = [
+      { role: "system", content: this._buildAiSystemPrompt() },
+      ...this._chatHistory.slice(-12),
+      { role: "user", content: userText }
+    ];
+    try {
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + apiKey
         },
-        ...history,
+        body: JSON.stringify({
+          model,
+          messages,
+          max_tokens: 120,
+          temperature: 0.7
+        }),
+        signal: AbortSignal.timeout(9000)
+      });
+      if (!resp.ok) {
+        if (resp.status === 401 || resp.status === 403) {
+          return { ok: false, error: `${label} API key was rejected. Check it in Voice Settings.` };
+        }
+        return { ok: false, error: null };
+      }
+      const data = await resp.json();
+      const raw = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+      const text = this._cleanSpokenAiText(raw);
+      if (!text) return { ok: false, error: null };
+      this._recordChatTurn(userText, text);
+      return { ok: true, text, label };
+    } catch (_e) {
+      return { ok: false, error: null };
+    }
+  }
+
+  async _askLocalOllama(userText) {
+    try {
+      let modelName = this.settings.aiModel || "";
+      if (!modelName) {
+        const tagsResp = await fetch("http://127.0.0.1:11434/api/tags", {
+          signal: AbortSignal.timeout(1500)
+        });
+        if (!tagsResp.ok) return { ok: false, error: "Ollama isn't running locally on port 11434." };
+        const tagsData = await tagsResp.json();
+        const models = Array.isArray(tagsData && tagsData.models) ? tagsData.models : [];
+        if (!models.length) return { ok: false, error: "No local Ollama models found." };
+        // Prefer smallest installed model for fastest voice replies
+        models.sort((a, b) => (Number(a.size) || Infinity) - (Number(b.size) || Infinity));
+        modelName = String(models[0].name || "");
+      }
+      if (!modelName) return { ok: false, error: null };
+
+      const messages = [
+        { role: "system", content: this._buildAiSystemPrompt() },
+        ...this._chatHistory.slice(-8),
         { role: "user", content: userText }
       ];
-
       const chatResp = await fetch("http://127.0.0.1:11434/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           model: modelName,
           stream: false,
-          options: { num_predict: 65, temperature: 0.7 },
+          keep_alive: "30m",
+          options: { num_predict: 80, temperature: 0.7 },
           messages
         }),
-        signal: AbortSignal.timeout(10000)
+        signal: AbortSignal.timeout(25000)
       });
-      if (!chatResp.ok) return null;
+      if (!chatResp.ok) return { ok: false, error: null };
       const chatData = await chatResp.json();
-      const answer = String(chatData && chatData.message && chatData.message.content || "")
-        .replace(/[*_`#]+/g, "")
-        .replace(/\s+/g, " ")
-        .trim()
-        .slice(0, 240);
-      if (!answer) return null;
-      this._chatHistory.push({ role: "user", content: userText }, { role: "assistant", content: answer });
-      if (this._chatHistory.length > 12) {
-        this._chatHistory = this._chatHistory.slice(-12);
-      }
-      return answer;
+      const text = this._cleanSpokenAiText(chatData && chatData.message && chatData.message.content);
+      if (!text) return { ok: false, error: null };
+      this._recordChatTurn(userText, text);
+      return { ok: true, text, label: `Ollama (${modelName})` };
     } catch (_e) {
-      return null;
+      return { ok: false, error: null };
     }
+  }
+
+  async _askAiBrain(userText) {
+    const provider = this.settings.aiProvider || "off";
+    if (provider === "off") return null;
+    if (provider === "gemini") return this._askGemini(userText);
+    if (provider === "groq") {
+      return this._askOpenAiCompat(
+        "https://api.groq.com/openai/v1/chat/completions",
+        this.settings.groqApiKey,
+        this.settings.aiModel || "llama-3.3-70b-versatile",
+        "Groq",
+        userText
+      );
+    }
+    if (provider === "openai") {
+      return this._askOpenAiCompat(
+        "https://api.openai.com/v1/chat/completions",
+        this.settings.openaiApiKey,
+        this.settings.aiModel || "gpt-4o-mini",
+        "OpenAI",
+        userText
+      );
+    }
+    if (provider === "ollama") return this._askLocalOllama(userText);
+    return null;
   }
 
   async _tryExecuteCandidate(rawCandidate) {
@@ -2266,11 +2421,14 @@ class MacDeckVoiceEngine {
       }
     }
 
-    const wikiMatch = /^(?:who is|who was|what is|what are|tell me about)\s+(?:a\s+|an\s+|the\s+)?(.+)$/.exec(cmd);
-    if (wikiMatch && wikiMatch[1].trim().length >= 2) {
-      const summary = await this._fetchWikipediaSummary(wikiMatch[1].trim());
-      if (summary) {
-        return { reply: summary, actionSummary: "Fact: " + wikiMatch[1].trim(), keepAwake: null };
+    // When no AI Chat Brain is enabled, fall back to instant Wikipedia summaries for "who is / what is" questions
+    if ((this.settings.aiProvider || "off") === "off") {
+      const wikiMatch = /^(?:who is|who was|what is|what are|tell me about)\s+(?:a\s+|an\s+|the\s+)?(.+)$/.exec(cmd);
+      if (wikiMatch && wikiMatch[1].trim().length >= 2) {
+        const summary = await this._fetchWikipediaSummary(wikiMatch[1].trim());
+        if (summary) {
+          return { reply: summary, actionSummary: "Fact: " + wikiMatch[1].trim(), keepAwake: null };
+        }
       }
     }
 
@@ -2301,16 +2459,23 @@ class MacDeckVoiceEngine {
       if (matched) break;
     }
 
-    if (!matched && this.settings.ollamaChatEnabled) {
-      const aiReply = await this._askLocalOllama(rawCommand);
-      if (aiReply) {
-        matched = { reply: aiReply, actionSummary: "AI Chat", keepAwake: true };
+    if (!matched && (this.settings.aiProvider || "off") !== "off") {
+      // Ignore tiny 1-word accidental background mumbles in Follow-Up / Always-On mode before calling AI
+      const inConversation = this.settings.conversationMode !== "wake_only" && !usedWake;
+      const wordCount = cmd.split(/\s+/).filter(Boolean).length;
+      if (inConversation && wordCount <= 1 && !/^(why|how|really|more|continue|again|wait|seriously)$/.test(cmd)) {
+        this._enterStandbyOrFollowup(null);
+        return { ok: false, reply: "", ignored: true };
+      }
+      const aiRes = await this._askAiBrain(rawCommand);
+      if (aiRes && aiRes.ok && aiRes.text) {
+        matched = { reply: aiRes.text, actionSummary: `AI Chat (${aiRes.label})`, keepAwake: true };
+      } else if (aiRes && aiRes.error) {
+        matched = { reply: aiRes.error, actionSummary: "AI Chat setup needed", keepAwake: false };
       }
     }
 
     if (!matched) {
-      // In Follow-Up / Always-On conversation mode, silently ignore accidental short ambient chatter
-      // so Echo doesn't interrupt your room with "didn't find a matching command"
       const inConversation = this.settings.conversationMode !== "wake_only" && !usedWake;
       const looksLikeIntent = /^(open|opened|launch|start|run|show|switch|go|visit|play|pause|mute|set|turn|search|type|dictate|what|who|how|tell|pull|bring)\b/.test(cmd);
       const wordCount = cmd.split(/\s+/).filter(Boolean).length;
@@ -2322,8 +2487,8 @@ class MacDeckVoiceEngine {
       const shortHeard = rawCommand.trim().slice(0, 40);
       matched = {
         reply: shortHeard
-          ? `I heard ${shortHeard}, but didn't find a matching command.`
-          : `Sorry, I didn't catch that command.`,
+          ? `I heard ${shortHeard}. Enable an AI Chat Brain in Voice Settings to chat freely, or try a Mac command.`
+          : `Sorry, I didn't catch that.`,
         actionSummary: "Unrecognized: " + rawCommand,
         keepAwake: null
       };

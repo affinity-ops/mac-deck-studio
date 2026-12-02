@@ -177,7 +177,13 @@
     voiceSpeedValue: document.getElementById("voiceSpeedValue"),
     voiceReplyCheck: document.getElementById("voiceReplyCheck"),
     voiceChimeCheck: document.getElementById("voiceChimeCheck"),
-    voiceOllamaCheck: document.getElementById("voiceOllamaCheck"),
+    voiceAiProviderSelect: document.getElementById("voiceAiProviderSelect"),
+    voiceGeminiKeyWrap: document.getElementById("voiceGeminiKeyWrap"),
+    voiceGeminiKeyInput: document.getElementById("voiceGeminiKeyInput"),
+    voiceGroqKeyWrap: document.getElementById("voiceGroqKeyWrap"),
+    voiceGroqKeyInput: document.getElementById("voiceGroqKeyInput"),
+    voiceAiModelWrap: document.getElementById("voiceAiModelWrap"),
+    voiceAiModelInput: document.getElementById("voiceAiModelInput"),
     btnVoiceModalPause: document.getElementById("btnVoiceModalPause"),
     btnVoiceListenNow: document.getElementById("btnVoiceListenNow"),
     btnVoiceTestSpeak: document.getElementById("btnVoiceTestSpeak"),
@@ -1378,12 +1384,16 @@
 
   function syncVoiceProviderVisibility() {
     const p = els.voiceProviderSelect.value;
+    const ai = els.voiceAiProviderSelect ? els.voiceAiProviderSelect.value : "off";
     els.voicePiperWrap.classList.toggle("hidden", p !== "piper");
     els.voiceOpenAiVoiceWrap.classList.toggle("hidden", p !== "openai");
-    els.voiceOpenAiKeyWrap.classList.toggle("hidden", p !== "openai");
+    els.voiceOpenAiKeyWrap.classList.toggle("hidden", p !== "openai" && ai !== "openai");
     els.voiceElevenVoiceWrap.classList.toggle("hidden", p !== "elevenlabs");
     els.voiceElevenKeyWrap.classList.toggle("hidden", p !== "elevenlabs");
     els.voiceMacOsWrap.classList.toggle("hidden", p !== "macos");
+    if (els.voiceGeminiKeyWrap) els.voiceGeminiKeyWrap.classList.toggle("hidden", ai !== "gemini");
+    if (els.voiceGroqKeyWrap) els.voiceGroqKeyWrap.classList.toggle("hidden", ai !== "groq");
+    if (els.voiceAiModelWrap) els.voiceAiModelWrap.classList.toggle("hidden", ai === "off");
   }
 
   function applyVoiceStatus(vs) {
@@ -1493,7 +1503,12 @@
     updateVoiceSpeedReadout(rateVal);
     els.voiceReplyCheck.checked = vs.replyEnabled !== false;
     els.voiceChimeCheck.checked = vs.chimeEnabled !== false;
-    els.voiceOllamaCheck.checked = Boolean(vs.ollamaChatEnabled);
+    if (els.voiceAiProviderSelect) {
+      els.voiceAiProviderSelect.value = vs.aiProvider || (vs.ollamaChatEnabled ? "ollama" : "off");
+    }
+    if (els.voiceGeminiKeyInput) els.voiceGeminiKeyInput.value = vs.geminiApiKey || "";
+    if (els.voiceGroqKeyInput) els.voiceGroqKeyInput.value = vs.groqApiKey || "";
+    if (els.voiceAiModelInput) els.voiceAiModelInput.value = vs.aiModel || "";
     els.voiceOpenAiKeyInput.value = vs.openaiApiKey || "";
     els.voiceElevenKeyInput.value = vs.elevenApiKey || "";
 
@@ -2012,6 +2027,9 @@
     els.btnOpenSpeechSettings.addEventListener("click", () => api.openSpeechSettings());
 
     els.voiceProviderSelect.addEventListener("change", syncVoiceProviderVisibility);
+    if (els.voiceAiProviderSelect) {
+      els.voiceAiProviderSelect.addEventListener("change", syncVoiceProviderVisibility);
+    }
     els.voiceSpeedSlider.addEventListener("input", () => {
       updateVoiceSpeedReadout(els.voiceSpeedSlider.value);
     });
@@ -2021,6 +2039,10 @@
         enabled: els.voiceEnabledCheck.checked,
         wakePhrase: els.voiceWakeInput.value.trim() || "Hey Echo",
         conversationMode: els.voiceConversationSelect.value || "followup",
+        aiProvider: els.voiceAiProviderSelect ? els.voiceAiProviderSelect.value : "off",
+        geminiApiKey: els.voiceGeminiKeyInput ? els.voiceGeminiKeyInput.value.trim() : "",
+        groqApiKey: els.voiceGroqKeyInput ? els.voiceGroqKeyInput.value.trim() : "",
+        aiModel: els.voiceAiModelInput ? els.voiceAiModelInput.value.trim() : "",
         audioSource: els.voiceAudioSourceSelect.value,
         ttsProvider: els.voiceProviderSelect.value,
         piperVoice: els.voicePiperSelect.value,
@@ -2032,8 +2054,7 @@
         locale: els.voiceLocaleSelect.value,
         speakRate: Number.parseInt(els.voiceSpeedSlider.value, 10) || 188,
         replyEnabled: els.voiceReplyCheck.checked,
-        chimeEnabled: els.voiceChimeCheck.checked,
-        ollamaChatEnabled: els.voiceOllamaCheck.checked
+        chimeEnabled: els.voiceChimeCheck.checked
       };
     }
 

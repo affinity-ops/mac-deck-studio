@@ -5,6 +5,18 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.7.0] — 2026-12-02
+
+### Added
+- **Multi-Provider AI Chat Brain (`voice-engine.js`, Voice Modal UI):** Turn your Echo Show 5 into a real, multi-turn conversational AI assistant alongside instant Mac Deck control! Choose your preferred AI brain right inside the **Voice** panel:
+  - **Google Gemini 2.5 Flash (`gemini`):** Fast (~400 ms, thinking disabled for snappy voice replies), free API key via Google AI Studio.
+  - **Groq Llama 3.3 70B (`groq`):** Ultra-fast (~250 ms), free API key via Groq Console.
+  - **OpenAI GPT-4o Mini (`openai`):** Automatically reuses your OpenAI API key.
+  - **Local Ollama (`ollama`):** 100% private & offline via `127.0.0.1:11434` (auto-picks your fastest installed model with `30m` `keep_alive` prewarming, or specify any custom model).
+- **Hybrid Instant Command + AI Memory Routing:** Mac commands (apps, websites, deck pages, volume, media), live Weather, BBC News, Timers, and Quick Math still fire instantaneously first — while any natural question, joke, brainstorm, or follow-up flows straight to your AI Chat Brain with up to 10 turns of conversational memory and clean, spoken-friendly replies (no markdown/bullets).
+
+---
+
 ## [1.6.6] — 2026-12-02
 
 ### Fixed & Improved
