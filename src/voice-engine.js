@@ -55,10 +55,12 @@ const ALLOWED_LOCALES = [
 
 const ALLOWED_TTS_PROVIDERS = new Set(["piper", "openai", "elevenlabs", "macos"]);
 const ALLOWED_AUDIO_SOURCES = new Set(["echo", "auto", "mac"]);
+const ALLOWED_CONVERSATION_MODES = new Set(["followup", "always", "wake_only"]);
 const ALLOWED_LOCALE_IDS = new Set(ALLOWED_LOCALES.map((l) => l.id));
 const ALLOWED_MACOS_VOICE_IDS = new Set(MACOS_VOICES.map((v) => v.id));
 const ALLOWED_OPENAI_VOICE_IDS = new Set(OPENAI_VOICES.map((v) => v.id));
 const ELEVEN_VOICE_ID_RE = /^[a-zA-Z0-9]{10,40}$/;
+const FOLLOWUP_WINDOW_MS = 25000;
 
 const QUICK_SITES = {
   youtube: { label: "YouTube", url: "https://www.youtube.com" },
@@ -81,18 +83,28 @@ const APP_ALIASES = {
   "code": "Visual Studio Code",
   "chrome": "Google Chrome",
   "google chrome": "Google Chrome",
+  "crown": "Google Chrome",
   "browser": "Google Chrome",
   "photoshop": "Adobe Photoshop",
+  "photo shop": "Adobe Photoshop",
   "illustrator": "Adobe Illustrator",
   "premiere": "Adobe Premiere Pro",
   "after effects": "Adobe After Effects",
   "lightroom": "Adobe Lightroom",
+  "light room": "Adobe Lightroom",
   "music": "Music",
   "spotify": "Spotify",
   "spot if i": "Spotify",
+  "spot a phi": "Spotify",
   "mail": "Mail",
+  "gmail": "Gmail",
+  "g mail": "Gmail",
+  "google mail": "Gmail",
+  "my email": "Gmail",
+  "email": "Gmail",
   "safari": "Safari",
   "safaris": "Safari",
+  "so far": "Safari",
   "so far i": "Safari",
   "so far he": "Safari",
   "sephora": "Safari",
@@ -112,12 +124,50 @@ const APP_ALIASES = {
   "claud": "Claude",
   "cloud": "Claude",
   "cursor": "Cursor",
+  "curser": "Cursor",
   "you tube": "YouTube",
   "youtube": "YouTube",
+  "ebay": "Ebay",
+  "e bay": "Ebay",
+  "a bay": "Ebay",
+  "he bay": "Ebay",
+  "debate": "Ebay",
+  "lankinetix": "LanKinetix",
+  "lan kinetics": "LanKinetix",
+  "land kinetics": "LanKinetix",
+  "land kind six": "LanKinetix",
+  "lung kind six": "LanKinetix",
+  "lan kinetic": "LanKinetix",
+  "affinity": "Affinity Smart Ai",
+  "affinity smart": "Affinity Smart Ai",
+  "affinity smart ai": "Affinity Smart Ai",
+  "asai": "ASAI",
+  "a s a i": "ASAI",
+  "acai": "ASAI",
+  "essay": "ASAI",
+  "signz": "SIGNZ ADMIN",
+  "signs": "SIGNZ ADMIN",
+  "signs admin": "SIGNZ ADMIN",
+  "signz admin": "SIGNZ ADMIN",
+  "apple dev": "Apple Dev",
+  "apple developer": "Apple Dev",
+  "facebook": "Facebook",
+  "face book": "Facebook",
+  "windsurf": "Windsurf",
+  "wind surf": "Windsurf",
+  "kiro": "Kiro",
+  "kero": "Kiro",
+  "cairo": "Kiro",
+  "ollama": "Ollama",
+  "o llama": "Ollama",
+  "llama": "Ollama",
+  "sketchup": "SketchUp",
+  "sketch up": "SketchUp",
   "tor": "Tor Browser",
   "tor browser": "Tor Browser",
   "balena": "balenaEtcher",
   "balena etcher": "balenaEtcher",
+  "ballerina": "balenaEtcher",
   "etcher": "balenaEtcher",
   "malwarebytes": "Malwarebytes",
   "malware bytes": "Malwarebytes"
@@ -134,8 +184,8 @@ function normalizeSpeech(raw) {
 
 function stripPoliteFillers(norm) {
   let s = String(norm || "").trim();
-  const leadRe = /^(?:please|can you|could you|would you|will you|go ahead and|just|kindly|i want to|i would like to|id like to|hey|okay|ok|well|um|uh|er|erm|now)\s+/i;
-  const trailRe = /\s+(?:please|for me|right now|now|thanks|thank you|cheers)$/i;
+  const leadRe = /^(?:please|can you|could you|would you|will you|can i get|go ahead and|just|kindly|i want to|i would like to|id like to|lets|let me|and|also|actually|now|then|hey|okay|ok|well|so|um|uh|er|erm)\s+/i;
+  const trailRe = /\s+(?:please|for me|as well|too|also|instead|right now|now|thanks|thank you|cheers|mate)$/i;
   for (let i = 0; i < 6; i++) {
     const next = s.replace(leadRe, "").replace(trailRe, "").trim();
     if (next === s) break;
@@ -147,13 +197,13 @@ function stripPoliteFillers(norm) {
 function isOnlyFiller(norm) {
   const s = stripPoliteFillers(norm);
   if (!s) return true;
-  return /^(?:please|can you|could you|would you|will you|just|um|uh|er|erm|ok|okay|well|now|hey|echo)$/i.test(s);
+  return /^(?:please|can you|could you|would you|will you|just|um|uh|er|erm|ok|okay|well|now|hey|echo|yeah|yep|yup|no|nope|hmm|hm|oh|ah|right|so|and|the|a|i)$/i.test(s);
 }
 
 function isIncompleteCommand(norm) {
   const s = stripPoliteFillers(norm);
   if (!s) return true;
-  return /^(?:open|open up|launch|start|run|trigger|press|tap|load|bring up|fire up|show|show me|switch|switch to|go|go to|visit|set|set the|set volume|set volume to|volume to|search|search for|google|look up|type|dictate|write|run shortcut|shortcut|what|whats|tell me|tell me the|turn|turn the|increase|decrease|lower)(?:\s+(?:the|my|a|to|for|up|down))?$/i.test(s);
+  return /^(?:open|opened|opening|open up|launch|launched|start|run|trigger|press|tap|load|bring up|pull up|fire up|show|show me|switch|switch to|go|go to|visit|take me|take me to|set|set the|set volume|set volume to|volume to|search|search for|google|look up|type|dictate|write|run shortcut|shortcut|what|whats|tell me|tell me the|turn|turn the|increase|decrease|lower)(?:\s+(?:the|my|a|to|for|up|down))?$/i.test(s);
 }
 
 function levenshtein(a, b) {
@@ -202,6 +252,10 @@ function buildWakeVariants(wakePhraseRaw) {
       const rest = v.slice(4);
       variants.add("hay " + rest);
       variants.add("hi " + rest);
+      variants.add("high " + rest);
+      variants.add("i " + rest);
+      variants.add("eye " + rest);
+      variants.add("my " + rest);
       variants.add("hello " + rest);
       variants.add("he " + rest);
       variants.add("ay " + rest);
@@ -291,7 +345,10 @@ class MacDeckVoiceEngine {
     this._wakeHoldTimer = null;
     this._commandDebounce = null;
     this._pendingCommand = "";
+    this._pendingAlts = [];
     this._awakeFinalChunks = [];
+    this._turnUsedWakeWord = false;
+    this._chatHistory = [];
     this._handledOffset = 0;
     this._lastRawTranscript = "";
     this._speaking = false;
@@ -368,11 +425,16 @@ class MacDeckVoiceEngine {
     const locale = ALLOWED_LOCALE_IDS.has(raw.locale) ? raw.locale : "en_GB";
     const rateNum = Number.parseInt(raw.speakRate, 10);
     const speakRate = Number.isFinite(rateNum) ? Math.max(140, Math.min(240, rateNum)) : 188;
+    const conversationMode = ALLOWED_CONVERSATION_MODES.has(raw.conversationMode)
+      ? raw.conversationMode
+      : "followup";
 
     return {
       enabled: Boolean(raw.enabled),
       wakePhrase: wakeClean,
       audioSource,
+      conversationMode,
+      ollamaChatEnabled: Boolean(raw.ollamaChatEnabled),
       ttsProvider,
       piperVoice,
       openaiVoice,
@@ -405,6 +467,8 @@ class MacDeckVoiceEngine {
       enabled: this.settings.enabled,
       state: this.state,
       wakePhrase: this.settings.wakePhrase,
+      conversationMode: this.settings.conversationMode,
+      ollamaChatEnabled: this.settings.ollamaChatEnabled,
       audioSource: this.settings.audioSource,
       activeInput: this.procMode === "pcm" ? "Echo Show 5" : (this.procMode === "mic" ? "Mac Mic" : "None"),
       ttsProvider: this.settings.ttsProvider,
@@ -599,6 +663,14 @@ class MacDeckVoiceEngine {
         this._prewarmPiperWorker();
       } else if (this.settings.ttsProvider !== "piper" && prev.ttsProvider === "piper") {
         this._stopPiperWorker();
+      }
+      if (this.settings.conversationMode === "always" && this.state === "listening") {
+        this._clearTimers();
+        this.state = "awake";
+        this._sendHelperCmd("WAKE");
+      } else if (this.settings.conversationMode !== "always" && prev.conversationMode === "always" && this.state === "awake") {
+        this._clearTimers();
+        this.state = "listening";
       }
       this.onChange();
     }
@@ -1037,12 +1109,46 @@ class MacDeckVoiceEngine {
     }
   }
 
-  async speak(text, force = false) {
+  _enterStandbyOrFollowup(keepAwake) {
+    if (!this.proc || !this.settings.enabled || this._stopping) {
+      this.state = "off";
+      this.onChange();
+      return;
+    }
+    this._handledOffset = 0;
+    this._lastRawTranscript = "";
+    this._pendingCommand = "";
+    this._pendingAlts = [];
+    this._awakeFinalChunks = [];
+    this._turnUsedWakeWord = false;
+
+    const stayOpen = keepAwake === true || (keepAwake === null && this.settings.conversationMode !== "wake_only");
+    if (this.settings.conversationMode === "always" && keepAwake !== false) {
+      this.state = "awake";
+      this._sendHelperCmd("RESUME");
+      this._sendHelperCmd("WAKE");
+    } else if (stayOpen && this.settings.conversationMode === "followup") {
+      this.state = "awake";
+      this._sendHelperCmd("RESUME");
+      this._sendHelperCmd("WAKE");
+      this._armAwakeTimeout(FOLLOWUP_WINDOW_MS);
+    } else {
+      this._chatHistory = [];
+      this.state = "listening";
+      this._sendHelperCmd("RESUME");
+    }
+    this.onChange();
+  }
+
+  async speak(text, force = false, keepAwake = null) {
     const clean = String(text || "").replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 260);
-    if (!clean) return;
+    if (!clean) {
+      this._enterStandbyOrFollowup(keepAwake);
+      return;
+    }
     this.lastReply = clean;
     if (!force && !this.settings.replyEnabled) {
-      this.onChange();
+      this._enterStandbyOrFollowup(keepAwake);
       return;
     }
 
@@ -1069,14 +1175,11 @@ class MacDeckVoiceEngine {
       setTimeout(() => {
         this._speaking = false;
         if (this.proc && this.settings.enabled && !this._stopping) {
-          this._handledOffset = 0;
-          this._lastRawTranscript = "";
-          this.state = "listening";
-          this._sendHelperCmd("RESUME");
+          this._enterStandbyOrFollowup(keepAwake);
         } else {
           this.state = prevState === "speaking" ? "off" : prevState;
+          this.onChange();
         }
-        this.onChange();
       }, 260);
     }
   }
@@ -1097,7 +1200,9 @@ class MacDeckVoiceEngine {
         this.lastError = "";
         this._handledOffset = 0;
         this._lastRawTranscript = "";
-        if (this.state !== "awake") {
+        if (this.settings.conversationMode === "always") {
+          this.state = "awake";
+        } else if (this.state !== "awake") {
           this.state = "listening";
         }
         this.onChange();
@@ -1114,7 +1219,8 @@ class MacDeckVoiceEngine {
 
     if (msg.type === "partial" || msg.type === "final") {
       if (this._speaking) return;
-      this._onTranscript(String(msg.text || ""), msg.type === "final");
+      const alts = Array.isArray(msg.alternatives) ? msg.alternatives.map((a) => String(a || "")) : [];
+      this._onTranscript(String(msg.text || ""), msg.type === "final", alts);
     }
   }
 
@@ -1123,8 +1229,13 @@ class MacDeckVoiceEngine {
       clearTimeout(this._awakeTimer);
       this._awakeTimer = null;
     }
+    if (this.settings.conversationMode === "always") {
+      return;
+    }
     this._awakeTimer = setTimeout(() => {
       if (this.state === "awake" && !this._pendingCommand && this._awakeFinalChunks.length === 0) {
+        this._chatHistory = [];
+        this._turnUsedWakeWord = false;
         this.state = this.proc ? "listening" : "off";
         this.onChange();
       }
@@ -1135,22 +1246,19 @@ class MacDeckVoiceEngine {
     const cmd = stripPoliteFillers(normalizeSpeech(rawText));
     if (!cmd || isIncompleteCommand(cmd)) return false;
     if (
-      /^(hello|hi|hey|are you there|good morning|good afternoon|good evening|thank you|thanks|cheers)$/.test(cmd) ||
+      /^(hello|hi|hey|are you there|good morning|good afternoon|good evening|thank you|thanks|cheers|how are you|hows it going|whats up|what can you do|who are you|stay listening|keep listening|always listen|conversation mode|go to sleep|stop listening|standby|wake word mode|thats all|im done|all done|goodbye|bye|never mind|nevermind|cancel|forget it)$/.test(cmd) ||
       /(what time is it|whats the time|tell me the time|what time|^time$|whats the date|what day is it|todays date|^date$|system stats|cpu usage|how is my mac|hows my mac|^stats$)/.test(cmd) ||
       /^(set )?(the )?volume( to)? (\d{1,3})(\s*percent)?$/.test(cmd) ||
-      /^(mute|unmute|toggle mute|mute volume|mute sound|mute the sound|mute audio|volume up|louder|turn it up|turn the volume up|turn volume up|increase volume|increase the volume|volume down|quieter|turn it down|turn the volume down|turn volume down|decrease volume|lower volume|lower the volume|play|pause|play music|pause music|stop music|resume music|play pause|next|next track|next song|skip|skip track|skip song|previous|previous track|previous song|last song|go back|screenshot|take a screenshot|capture screen|mission control|show windows|all windows|sleep display|sleep screen|turn off screen|turn off the screen|display sleep|go home|all pages|show pages)$/.test(cmd)
+      /\b(mute|unmute|volume up|louder|turn (it|the volume|volume) up|increase (the )?volume|volume down|quieter|too loud|turn (it|the volume|volume) down|decrease (the )?volume|lower (the )?volume|play music|pause music|stop music|resume music|play pause|next track|next song|skip track|skip song|skip this|previous track|previous song|last song|screenshot|mission control|sleep display|sleep screen|go home|back home|all pages|show pages)\b/.test(cmd) ||
+      /^(play|pause|next|skip|previous|go back)$/.test(cmd)
     ) {
       return true;
     }
-    if (/^(switch to|go to|show|open page)\s+(.+)$/.test(cmd)) {
-      const targetRaw = cmd.replace(/^(switch to|go to|show|open page)\s+/, "");
-      return Boolean(this._findMatchingPage(targetRaw));
+    if (/^(switch to|go to|show|show me|open page|take me to)\s+(.+)$/.test(cmd)) {
+      const targetRaw = cmd.replace(/^(switch to|go to|show me|show|open page|take me to)\s+/, "");
+      if (this._findMatchingPage(targetRaw)) return true;
     }
-    const strippedTarget = cmd
-      .replace(/^(open up|open|launch|start|run|trigger|press|tap|load|bring up|fire up|show me|show|switch to|go to|visit)\s+/, "")
-      .replace(/^(the|my)\s+/, "")
-      .replace(/\s+(app|application|browser|window|button|tile)$/, "")
-      .trim();
+    const strippedTarget = this._stripTargetPhrase(cmd);
     if (!strippedTarget) return false;
     if (QUICK_SITES[strippedTarget]) return true;
     if (this._findMatchingTile(strippedTarget)) return true;
@@ -1158,11 +1266,22 @@ class MacDeckVoiceEngine {
     return false;
   }
 
-  _enterAwake(initialCommand, playChime = true) {
+  _stripTargetPhrase(cmd) {
+    return String(cmd || "")
+      .replace(/^(open up|open|opened|opening|launch|launched|start|started|run|trigger|press|tap|load|bring up|pull up|fire up|show me|show|switch to|go to|visit|take me to)\s+/, "")
+      .replace(/^(the|my|a)\s+/, "")
+      .replace(/\s+(website|web site|site|page|tab|app|application|browser|window|button|tile|as well|too|also|instead)$/, "")
+      .replace(/\s+(website|web site|site|page|tab|app|application|browser|window|button|tile)$/, "")
+      .trim();
+  }
+
+  _enterAwake(initialCommand, playChime = true, alts = []) {
     this._clearTimers();
     this.state = "awake";
     this._awakeFinalChunks = [];
     this._pendingCommand = initialCommand || "";
+    this._pendingAlts = Array.isArray(alts) ? alts : [];
+    this._turnUsedWakeWord = true;
     if (playChime) {
       this._playWakeChime();
     }
@@ -1172,14 +1291,17 @@ class MacDeckVoiceEngine {
       this._handledOffset = 0;
       this._lastRawTranscript = "";
       this._sendHelperCmd("ROTATE");
-      this._armAwakeTimeout(12000);
+      this._armAwakeTimeout(15000);
     } else {
-      this._scheduleCommandExecution(initialCommand, false);
+      this._scheduleCommandExecution(initialCommand, false, this._pendingAlts);
     }
   }
 
-  _scheduleCommandExecution(cmdText, isFinal = false) {
+  _scheduleCommandExecution(cmdText, isFinal = false, alts = []) {
     this._pendingCommand = cmdText;
+    if (Array.isArray(alts) && alts.length) {
+      this._pendingAlts = alts;
+    }
     if (this._awakeTimer) {
       clearTimeout(this._awakeTimer);
       this._awakeTimer = null;
@@ -1187,13 +1309,10 @@ class MacDeckVoiceEngine {
     if (this._commandDebounce) {
       clearTimeout(this._commandDebounce);
     }
-    // Natural, relaxed turn-taking:
-    // - Incomplete prefix ("open", "please open", "switch to", "search for") -> wait calmly (3.0 s)
-    // - Complete recognized command on Vosk final -> execute promptly (220 ms)
-    // - Complete recognized command still on partial -> wait 1.1 s in case user adds more words
-    // - Multi-word / not-yet-matched phrase -> wait 750 ms on final / 1.65 s on partial
+    // Natural, relaxed turn-taking across all N-best hypotheses
+    const candidates = [cmdText, ...(this._pendingAlts || [])];
     const incomplete = isIncompleteCommand(cmdText);
-    const complete = !incomplete && this._isLikelyCompleteCommand(cmdText);
+    const complete = !incomplete && candidates.some((c) => this._isLikelyCompleteCommand(c));
     let delayMs;
     if (incomplete) {
       delayMs = 3000;
@@ -1204,21 +1323,37 @@ class MacDeckVoiceEngine {
     }
     this._commandDebounce = setTimeout(() => {
       const toRun = this._pendingCommand.trim();
+      const runAlts = [...(this._pendingAlts || [])];
       this._pendingCommand = "";
+      this._pendingAlts = [];
       this._awakeFinalChunks = [];
       this._commandDebounce = null;
       if (toRun && !isOnlyFiller(toRun)) {
-        this.executeVoiceCommand(toRun).catch(() => {});
+        this.executeVoiceCommand(toRun, runAlts).catch(() => {});
       } else {
-        this.state = this.proc ? "listening" : "off";
-        this.onChange();
+        this._enterStandbyOrFollowup(null);
       }
     }, delayMs);
   }
 
-  _onTranscript(rawText, isFinal) {
+  _stripWakePrefix(text, variants) {
+    let cleaned = String(text || "").trim();
+    for (const v of variants) {
+      if (cleaned.startsWith(v)) {
+        return cleaned.slice(v.length).trim();
+      }
+    }
+    return cleaned;
+  }
+
+  _onTranscript(rawText, isFinal, alternatives = []) {
     const norm = normalizeSpeech(rawText);
     if (!norm) return;
+
+    const variants = buildWakeVariants(this.settings.wakePhrase);
+    const normAlts = (Array.isArray(alternatives) ? alternatives : [])
+      .map((a) => normalizeSpeech(a))
+      .filter((a) => a && a !== norm);
 
     if (norm.length < this._handledOffset || !norm.startsWith(this._lastRawTranscript.slice(0, Math.min(8, this._handledOffset)))) {
       this._handledOffset = 0;
@@ -1231,89 +1366,136 @@ class MacDeckVoiceEngine {
     this.lastHeard = fresh;
 
     if (this.state === "awake") {
-      const variants = buildWakeVariants(this.settings.wakePhrase);
-      let cleaned = fresh;
-      for (const v of variants) {
-        if (cleaned.startsWith(v)) {
-          cleaned = cleaned.slice(v.length).trim();
-          break;
-        }
+      const cleaned = this._stripWakePrefix(fresh, variants);
+      if (cleaned !== fresh) {
+        this._turnUsedWakeWord = true;
       }
       if (cleaned) {
-        const combined = this._awakeFinalChunks.length
-          ? (this._awakeFinalChunks.join(" ") + " " + cleaned).trim()
-          : cleaned;
+        const prefix = this._awakeFinalChunks.length ? (this._awakeFinalChunks.join(" ") + " ") : "";
+        const combined = (prefix + cleaned).trim();
+        const combinedAlts = normAlts
+          .map((a) => this._stripWakePrefix(a, variants))
+          .filter(Boolean)
+          .map((a) => (prefix + a).trim());
         if (isFinal) {
           this._awakeFinalChunks.push(cleaned);
           this._handledOffset = norm.length;
         }
         if (isOnlyFiller(combined)) {
           // User said a filler like "please" / "can you" — keep waiting calmly for the real command
-          this._armAwakeTimeout(12000);
+          this._armAwakeTimeout(FOLLOWUP_WINDOW_MS);
           this.onChange();
           return;
         }
-        this._scheduleCommandExecution(combined, isFinal);
+        this._scheduleCommandExecution(combined, isFinal, combinedAlts);
       }
       this.onChange();
       return;
     }
 
-    const variants = buildWakeVariants(this.settings.wakePhrase);
-    for (const v of variants) {
-      const idx = fresh.lastIndexOf(v);
-      if (idx !== -1) {
-        const afterWake = fresh.slice(idx + v.length).trim();
-        if (!afterWake) {
-          if (isFinal) {
-            // User finished saying just the wake phrase ("Hey Echo") — chime & wait calmly for command
-            this._handledOffset = norm.length;
-            this._enterAwake("", true);
-          } else if (!this._wakeHoldTimer) {
-            // Give a relaxed 1.05 s natural breath window in case the user is speaking a one-shot
-            // command ("Hey Echo ... please open Safari") so the wake chime never interrupts their mic
-            this._wakeHoldTimer = setTimeout(() => {
-              this._wakeHoldTimer = null;
-              if (this.state === "listening") {
-                this._handledOffset = this._lastRawTranscript.length;
-                this._enterAwake("", true);
+    // Waiting for wake word: scan primary transcript AND all Vosk N-best alternatives
+    const wakePool = [fresh, ...normAlts];
+    for (const cand of wakePool) {
+      for (const v of variants) {
+        const idx = cand.lastIndexOf(v);
+        if (idx !== -1) {
+          const afterWake = cand.slice(idx + v.length).trim();
+          const altAfters = wakePool
+            .map((a) => {
+              for (const wv of variants) {
+                const i = a.lastIndexOf(wv);
+                if (i !== -1) return a.slice(i + wv.length).trim();
               }
-            }, 1050);
-          }
-          this.onChange();
-        } else {
-          if (this._wakeHoldTimer) {
-            clearTimeout(this._wakeHoldTimer);
-            this._wakeHoldTimer = null;
-          }
-          if (isOnlyFiller(afterWake)) {
-            // User said "Hey Echo please..." — enter awake silently without resetting mic!
-            this._handledOffset = isFinal ? norm.length : (norm.length - afterWake.length);
-            this._awakeFinalChunks = isFinal ? [afterWake] : [];
-            this.state = "awake";
-            this._armAwakeTimeout(12000);
+              return "";
+            })
+            .filter((s) => s && s !== afterWake);
+
+          if (!afterWake) {
+            if (isFinal) {
+              // User finished saying just the wake phrase ("Hey Echo") — chime & wait calmly for command
+              this._handledOffset = norm.length;
+              this._enterAwake("", true);
+            } else if (!this._wakeHoldTimer) {
+              // Give a relaxed 1.05 s natural breath window in case the user is speaking a one-shot
+              // command ("Hey Echo ... please open Safari") so the wake chime never interrupts their mic
+              this._wakeHoldTimer = setTimeout(() => {
+                this._wakeHoldTimer = null;
+                if (this.state === "listening") {
+                  this._handledOffset = this._lastRawTranscript.length;
+                  this._enterAwake("", true);
+                }
+              }, 1050);
+            }
             this.onChange();
-            return;
+          } else {
+            if (this._wakeHoldTimer) {
+              clearTimeout(this._wakeHoldTimer);
+              this._wakeHoldTimer = null;
+            }
+            if (isOnlyFiller(afterWake)) {
+              // User said "Hey Echo please..." — enter awake silently without resetting mic!
+              this._handledOffset = isFinal ? norm.length : Math.max(0, norm.length - afterWake.length);
+              this._awakeFinalChunks = isFinal ? [afterWake] : [];
+              this._turnUsedWakeWord = true;
+              this.state = "awake";
+              this._armAwakeTimeout(15000);
+              this.onChange();
+              return;
+            }
+            // One-shot command right after wake word: skip wake chime so Echo mic isn't paused mid-sentence
+            this._handledOffset = isFinal ? norm.length : Math.max(0, norm.length - afterWake.length);
+            this._enterAwake(afterWake, false, altAfters);
+            if (isFinal) {
+              this._awakeFinalChunks = [afterWake];
+              this._scheduleCommandExecution(afterWake, true, altAfters);
+            }
           }
-          // One-shot command right after wake word: skip wake chime so Echo mic isn't paused mid-sentence
-          this._handledOffset = isFinal ? norm.length : (norm.length - afterWake.length);
-          this._enterAwake(afterWake, false);
-          if (isFinal) {
-            this._awakeFinalChunks = [afterWake];
-            this._scheduleCommandExecution(afterWake, true);
-          }
+          return;
         }
-        return;
       }
     }
     // Emit live heard text to Studio UI even while waiting for wake word
     this.onChange();
   }
 
+  _tileSearchTerms(btn) {
+    const terms = [];
+    const lbl = normalizeSpeech(btn.label || "");
+    if (lbl) terms.push(lbl);
+    if (btn.action && btn.action.type === "open_app" && btn.action.app) {
+      const appNorm = normalizeSpeech(String(btn.action.app).replace(/^Adobe\s+/i, ""));
+      if (appNorm && !terms.includes(appNorm)) terms.push(appNorm);
+    }
+    if (btn.action && btn.action.type === "open_url" && btn.action.url) {
+      try {
+        const u = new URL(btn.action.url);
+        const hostParts = u.hostname
+          .replace(/^www\./i, "")
+          .split(".")
+          .filter((p) => p && !/^(com|co|uk|org|net|io|app|gov|edu|mail|developer)$/.test(p));
+        for (const hp of hostParts) {
+          const n = normalizeSpeech(hp);
+          if (n.length >= 3 && !terms.includes(n)) terms.push(n);
+        }
+        const pathParts = u.pathname.split("/").filter(Boolean);
+        for (const pp of pathParts) {
+          const n = normalizeSpeech(pp);
+          if (n.length >= 3 && !terms.includes(n)) terms.push(n);
+        }
+      } catch (_e) {
+        // Ignore invalid URL
+      }
+    }
+    return terms;
+  }
+
   _findMatchingTile(query) {
     const cfg = this.bridge && this.bridge.config;
     if (!cfg || !cfg.pages) return null;
-    const normQuery = normalizeSpeech(query).replace(/^(the|my)\s+/, "").replace(/\s+(app|application|button|tile)$/, "").trim();
+    const normQuery = normalizeSpeech(query)
+      .replace(/^(the|my)\s+/, "")
+      .replace(/\s+(website|web site|site|page|tab|app|application|browser|window|button|tile)$/, "")
+      .trim();
     if (!normQuery) return null;
     const aliased = APP_ALIASES[normQuery] ? normalizeSpeech(APP_ALIASES[normQuery]) : null;
 
@@ -1321,26 +1503,27 @@ class MacDeckVoiceEngine {
     let bestScore = 0;
     for (const [pageName, buttons] of Object.entries(cfg.pages)) {
       for (const btn of buttons || []) {
-        const lbl = normalizeSpeech(btn.label || "");
-        if (!lbl) continue;
-        if (lbl === normQuery || (aliased && lbl === aliased)) {
-          return { pageName, btn };
-        }
-        if (normQuery.length >= 3 && lbl.length >= 3) {
-          const reLbl = new RegExp("\\b" + escapeRegExp(lbl) + "\\b");
-          const reQuery = new RegExp("\\b" + escapeRegExp(normQuery) + "\\b");
-          if (reLbl.test(normQuery) || reQuery.test(lbl) || (aliased && (lbl.includes(aliased) || aliased.includes(lbl)))) {
-            const sc = 0.92 + Math.min(0.07, lbl.length / 200);
-            if (sc > bestScore) {
-              bestScore = sc;
+        const terms = this._tileSearchTerms(btn);
+        for (const term of terms) {
+          if (term === normQuery || (aliased && term === aliased)) {
+            return { pageName, btn };
+          }
+          if (normQuery.length >= 3 && term.length >= 3) {
+            const reTerm = new RegExp("\\b" + escapeRegExp(term) + "\\b");
+            const reQuery = new RegExp("\\b" + escapeRegExp(normQuery) + "\\b");
+            if (reTerm.test(normQuery) || reQuery.test(term) || (aliased && (term.includes(aliased) || aliased.includes(term)))) {
+              const sc = 0.92 + Math.min(0.07, term.length / 200);
+              if (sc > bestScore) {
+                bestScore = sc;
+                best = { pageName, btn };
+              }
+              continue;
+            }
+            const sim = Math.max(fuzzySimilarity(normQuery, term), aliased ? fuzzySimilarity(aliased, term) : 0);
+            if (sim >= 0.68 && sim > bestScore) {
+              bestScore = sim;
               best = { pageName, btn };
             }
-            continue;
-          }
-          const sim = Math.max(fuzzySimilarity(normQuery, lbl), aliased ? fuzzySimilarity(aliased, lbl) : 0);
-          if (sim >= 0.68 && sim > bestScore) {
-            bestScore = sim;
-            best = { pageName, btn };
           }
         }
       }
@@ -1407,173 +1590,335 @@ class MacDeckVoiceEngine {
     return bestPage;
   }
 
-  async executeVoiceCommand(rawCommand) {
-    this._clearTimers();
-    const rawNorm = normalizeSpeech(rawCommand);
+  async _askLocalOllama(userText) {
+    if (!this.settings.ollamaChatEnabled) return null;
+    try {
+      const tagsResp = await fetch("http://127.0.0.1:11434/api/tags", {
+        signal: AbortSignal.timeout(1500)
+      });
+      if (!tagsResp.ok) return null;
+      const tagsData = await tagsResp.json();
+      const models = Array.isArray(tagsData && tagsData.models) ? tagsData.models : [];
+      if (!models.length || !models[0].name) return null;
+      const modelName = String(models[0].name);
+
+      const history = this._chatHistory.slice(-6);
+      const messages = [
+        {
+          role: "system",
+          content: "You are Echo, a warm, concise British desktop voice assistant running on Mac Deck Studio. Reply in 1 to 2 short, natural spoken sentences under 35 words. Never use markdown, bullet lists, or emojis."
+        },
+        ...history,
+        { role: "user", content: userText }
+      ];
+
+      const chatResp = await fetch("http://127.0.0.1:11434/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: modelName,
+          stream: false,
+          options: { num_predict: 65, temperature: 0.7 },
+          messages
+        }),
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!chatResp.ok) return null;
+      const chatData = await chatResp.json();
+      const answer = String(chatData && chatData.message && chatData.message.content || "")
+        .replace(/[*_`#]+/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 240);
+      if (!answer) return null;
+      this._chatHistory.push({ role: "user", content: userText }, { role: "assistant", content: answer });
+      if (this._chatHistory.length > 12) {
+        this._chatHistory = this._chatHistory.slice(-12);
+      }
+      return answer;
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  async _tryExecuteCandidate(rawCandidate) {
+    const rawNorm = normalizeSpeech(rawCandidate);
     const cmd = stripPoliteFillers(rawNorm);
-    if (!cmd) {
-      this.state = this.proc ? "listening" : "off";
-      this.onChange();
-      return { ok: false, reply: "" };
+    if (!cmd) return null;
+
+    if (/^(stay listening|keep listening|always listen|conversation mode|continuous listening|continuous mode)$/.test(cmd)) {
+      if (this.settings.conversationMode !== "always") {
+        this.settings.conversationMode = "always";
+        try {
+          fs.writeFileSync(this.settingsPath, JSON.stringify(this.settings, null, 2) + "\n", { mode: 0o600 });
+        } catch (_e) { /* ignore */ }
+      }
+      return {
+        reply: "Sure, I'll stay listening. Just say go to sleep whenever you want me to pause.",
+        actionSummary: "Always-On Conversation enabled",
+        keepAwake: true
+      };
     }
 
-    this.lastHeard = rawCommand;
-    let reply = "";
-    let actionSummary = "";
+    if (/^(go to sleep|sleep|stop listening|standby|wake word mode|thats all|that is all|im done|i am done|all done|goodbye|bye|bye echo|see you later)$/.test(cmd) ||
+        /^(thanks|thank you|cheers)\s+(thats all|im done|bye|goodbye)$/.test(rawNorm)) {
+      if (this.settings.conversationMode === "always") {
+        this.settings.conversationMode = "followup";
+        try {
+          fs.writeFileSync(this.settingsPath, JSON.stringify(this.settings, null, 2) + "\n", { mode: 0o600 });
+        } catch (_e) { /* ignore */ }
+      }
+      const wake = this.settings.wakePhrase.split(",")[0].trim() || "Hey Echo";
+      return {
+        reply: `Anytime. Just say ${wake} when you need me.`,
+        actionSummary: "Returned to standby",
+        keepAwake: false
+      };
+    }
+
+    if (/^(never mind|nevermind|cancel|forget it|nothing)$/.test(cmd)) {
+      return { reply: "No problem.", actionSummary: "Cancelled", keepAwake: null };
+    }
+
+    if (/^(how are you|how are you doing|hows it going|how is it going|whats up|what is up)$/.test(cmd)) {
+      return {
+        reply: "Doing great, thanks! What can I open or do for you?",
+        actionSummary: "Chitchat",
+        keepAwake: true
+      };
+    }
+
+    if (/^(what can you do|who are you|help|help me)$/.test(cmd)) {
+      return {
+        reply: "I can open your apps, websites, and deck pages, control volume or music, search Google, or dictate text. What would you like?",
+        actionSummary: "Help",
+        keepAwake: true
+      };
+    }
 
     if (/^(hello|hi|hey|are you there|good morning|good afternoon|good evening)$/.test(cmd)) {
-      reply = "Hello! I'm right here on your Echo Show and ready to help.";
-      actionSummary = "Greeting";
-    } else if (/^(thank you|thanks|cheers)$/.test(rawNorm)) {
-      reply = "You're welcome!";
-      actionSummary = "Ack";
-    } else if (/(what time is it|whats the time|tell me the time|more time is it|what time|^time$)/.test(cmd)) {
+      return {
+        reply: "Hello! I'm listening — what would you like to do?",
+        actionSummary: "Greeting",
+        keepAwake: true
+      };
+    }
+
+    if (/^(thank you|thanks|cheers)$/.test(rawNorm)) {
+      return { reply: "You're welcome! Anything else?", actionSummary: "Ack", keepAwake: null };
+    }
+
+    if (/(what time is it|whats the time|tell me the time|more time is it|what time|^time$)/.test(cmd)) {
       const now = new Date();
       const timeStr = now.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" });
-      reply = "It is " + timeStr + ".";
-      actionSummary = "Spoke time (" + timeStr + ")";
-    } else if (/(whats the date|what day is it|todays date|^date$)/.test(cmd)) {
+      return { reply: "It is " + timeStr + ".", actionSummary: "Spoke time (" + timeStr + ")", keepAwake: null };
+    }
+
+    if (/(whats the date|what day is it|todays date|^date$)/.test(cmd)) {
       const now = new Date();
       const dateStr = now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
-      reply = "Today is " + dateStr + ".";
-      actionSummary = "Spoke date";
-    } else if (/(system stats|cpu usage|how is my mac|hows my mac|^stats$)/.test(cmd)) {
+      return { reply: "Today is " + dateStr + ".", actionSummary: "Spoke date", keepAwake: null };
+    }
+
+    if (/(system stats|cpu usage|how is my mac|hows my mac|^stats$)/.test(cmd)) {
       const stats = this.bridge._computeSystemStats();
-      reply = `CPU is at ${stats.cpuPct} percent, and memory is at ${stats.ramPct} percent.`;
-      actionSummary = `Stats (CPU ${stats.cpuPct}%, RAM ${stats.ramPct}%)`;
-    } else if (/^(type|dictate|write)\s+(.+)$/.test(cmd)) {
+      return {
+        reply: `CPU is at ${stats.cpuPct} percent, and memory is at ${stats.ramPct} percent.`,
+        actionSummary: `Stats (CPU ${stats.cpuPct}%, RAM ${stats.ramPct}%)`,
+        keepAwake: null
+      };
+    }
+
+    if (/^(type|dictate|write)\s+(.+)$/.test(cmd)) {
       const textToType = cmd.replace(/^(type|dictate|write)\s+/i, "").trim();
       const res = await this.bridge._execSnippet({ text: textToType, pressEnter: false });
-      reply = res.ok ? "Typed." : "Please grant Accessibility permission for typing.";
-      actionSummary = res.ok ? "Dictated text" : "Accessibility needed";
-    } else if (/^(search for|search|google|look up)\s+(.+)$/.test(cmd)) {
+      return {
+        reply: res.ok ? "Typed." : "Please grant Accessibility permission for typing.",
+        actionSummary: res.ok ? "Dictated text" : "Accessibility needed",
+        keepAwake: null
+      };
+    }
+
+    if (/^(search for|search|google|look up)\s+(.+)$/.test(cmd)) {
       const query = cmd.replace(/^(search for|search|google|look up)\s+/i, "").trim();
       const searchUrl = "https://www.google.com/search?q=" + encodeURIComponent(query);
       execFile("/usr/bin/open", [searchUrl], () => {});
-      reply = "Searching for " + query + ".";
-      actionSummary = "Web search: " + query;
-    } else if (/^(set )?(the )?volume( to)? (\d{1,3})(\s*percent)?$/.test(cmd)) {
+      return { reply: "Searching for " + query + ".", actionSummary: "Web search: " + query, keepAwake: null };
+    }
+
+    if (/^(set )?(the )?volume( to)? (\d{1,3})(\s*percent)?$/.test(cmd)) {
       const m = /^(set )?(the )?volume( to)? (\d{1,3})/.exec(cmd);
       const lvl = Math.max(0, Math.min(100, Number.parseInt(m[4], 10)));
       execFile("/usr/bin/osascript", ["-e", `set volume output muted false\nset volume output volume ${lvl}`], () => {});
-      reply = `Volume set to ${lvl} percent.`;
-      actionSummary = `Volume ${lvl}%`;
-    } else if (/^(mute|unmute|toggle mute|mute volume|mute sound|mute the sound|mute audio)$/.test(cmd)) {
+      return { reply: `Volume set to ${lvl} percent.`, actionSummary: `Volume ${lvl}%`, keepAwake: null };
+    }
+
+    if (/\b(mute|unmute)\b/.test(cmd) && !/\b(open|launch|search|type)\b/.test(cmd)) {
       await this.bridge._execSingleAction({ type: "media", cmd: "mute" }, this.bridge.config.default_page);
-      reply = "Toggled mute.";
-      actionSummary = "Mute toggled";
-    } else if (/^(volume up|louder|turn it up|turn the volume up|turn volume up|increase volume|increase the volume)$/.test(cmd)) {
+      return { reply: "Toggled mute.", actionSummary: "Mute toggled", keepAwake: null };
+    }
+
+    if (/\b(volume up|louder|turn (it|the volume|volume|sound|the sound) up|increase (the )?volume|make it louder)\b/.test(cmd)) {
       await this.bridge._execSingleAction({ type: "media", cmd: "vol_up" }, this.bridge.config.default_page);
-      reply = "Volume up.";
-      actionSummary = "Volume up";
-    } else if (/^(volume down|quieter|turn it down|turn the volume down|turn volume down|decrease volume|lower volume|lower the volume)$/.test(cmd)) {
+      return { reply: "Volume up.", actionSummary: "Volume up", keepAwake: null };
+    }
+
+    if (/\b(volume down|quieter|too loud|turn (it|the volume|volume|sound|the sound) down|decrease (the )?volume|lower (the )?volume|make it quieter)\b/.test(cmd)) {
       await this.bridge._execSingleAction({ type: "media", cmd: "vol_down" }, this.bridge.config.default_page);
-      reply = "Volume down.";
-      actionSummary = "Volume down";
-    } else if (/^(play|pause|play music|pause music|stop music|resume music|play pause)$/.test(cmd)) {
+      return { reply: "Volume down.", actionSummary: "Volume down", keepAwake: null };
+    }
+
+    if (/^(play|pause|play music|pause music|stop music|resume music|play pause|pause it|play it|pause the music|resume playback)$/.test(cmd)) {
       await this.bridge._execSingleAction({ type: "media", cmd: "play_pause" }, this.bridge.config.default_page);
-      reply = "Toggled playback.";
-      actionSummary = "Play / Pause";
-    } else if (/^(next|next track|next song|skip|skip track|skip song)$/.test(cmd)) {
+      return { reply: "Toggled playback.", actionSummary: "Play / Pause", keepAwake: null };
+    }
+
+    if (/^(next|next track|next song|skip|skip track|skip song|skip this|skip this song|skip this track)$/.test(cmd)) {
       await this.bridge._execSingleAction({ type: "media", cmd: "next" }, this.bridge.config.default_page);
-      reply = "Next track.";
-      actionSummary = "Next track";
-    } else if (/^(previous|previous track|previous song|last song|go back)$/.test(cmd)) {
+      return { reply: "Next track.", actionSummary: "Next track", keepAwake: null };
+    }
+
+    if (/^(previous|previous track|previous song|last song|go back a track|previous one)$/.test(cmd)) {
       await this.bridge._execSingleAction({ type: "media", cmd: "prev" }, this.bridge.config.default_page);
-      reply = "Previous track.";
-      actionSummary = "Previous track";
-    } else if (/^(screenshot|take a screenshot|capture screen)$/.test(cmd)) {
+      return { reply: "Previous track.", actionSummary: "Previous track", keepAwake: null };
+    }
+
+    if (/^(screenshot|take a screenshot|capture screen)$/.test(cmd)) {
       await this.bridge._execSingleAction({ type: "media", cmd: "screenshot" }, this.bridge.config.default_page);
-      reply = "Opening screenshot tool.";
-      actionSummary = "Screenshot tool";
-    } else if (/^(mission control|show windows|all windows)$/.test(cmd)) {
+      return { reply: "Opening screenshot tool.", actionSummary: "Screenshot tool", keepAwake: null };
+    }
+
+    if (/^(mission control|show windows|all windows)$/.test(cmd)) {
       await this.bridge._execSingleAction({ type: "media", cmd: "mission_control" }, this.bridge.config.default_page);
-      reply = "Opening Mission Control.";
-      actionSummary = "Mission Control";
-    } else if (/^(sleep display|sleep screen|turn off screen|turn off the screen|display sleep)$/.test(cmd)) {
+      return { reply: "Opening Mission Control.", actionSummary: "Mission Control", keepAwake: null };
+    }
+
+    if (/^(sleep display|sleep screen|turn off screen|turn off the screen|display sleep)$/.test(cmd)) {
       await this.bridge._execSingleAction({ type: "media", cmd: "sleep_display" }, this.bridge.config.default_page);
-      reply = "Putting display to sleep.";
-      actionSummary = "Sleep display";
-    } else if (/^(switch to|go to|show|open page)\s+(.+)$/.test(cmd) || /^(go home|all pages|show pages)$/.test(cmd)) {
-      const targetRaw = /^(go home)$/.test(cmd)
+      return { reply: "Putting display to sleep.", actionSummary: "Sleep display", keepAwake: null };
+    }
+
+    if (/^(switch to|go to|show me|show|open page|take me to)\s+(.+)$/.test(cmd) || /^(go home|back home|go back home|all pages|show pages)$/.test(cmd)) {
+      const targetRaw = /^(go home|back home|go back home)$/.test(cmd)
         ? this.bridge.config.default_page
-        : (/^(all pages|show pages)$/.test(cmd) ? "__pages__" : cmd.replace(/^(switch to|go to|show|open page)\s+/, ""));
+        : (/^(all pages|show pages)$/.test(cmd) ? "__pages__" : cmd.replace(/^(switch to|go to|show me|show|open page|take me to)\s+/, ""));
       const pageTarget = this._findMatchingPage(targetRaw);
       if (pageTarget) {
         this.bridge.broadcastDeckUpdate(pageTarget);
-        reply = pageTarget === PAGES_MENU_ID ? "Showing all pages." : `Switched deck to ${pageTarget}.`;
-        actionSummary = "Deck -> " + pageTarget;
+        return {
+          reply: pageTarget === PAGES_MENU_ID ? "Showing all pages." : `Switched deck to ${pageTarget}.`,
+          actionSummary: "Deck -> " + pageTarget,
+          keepAwake: null
+        };
       }
     }
 
-    if (!reply && /^(run shortcut|shortcut)\s+(.+)$/.test(cmd)) {
+    if (/^(run shortcut|shortcut)\s+(.+)$/.test(cmd)) {
       const scQuery = cmd.replace(/^(run shortcut|shortcut)\s+/, "").trim();
       const shortcuts = await listMacShortcuts();
       const matchedSc = shortcuts.find((s) => normalizeSpeech(s) === scQuery) ||
         shortcuts.find((s) => normalizeSpeech(s).includes(scQuery));
       if (matchedSc) {
         await this.bridge._execShortcut({ name: matchedSc });
-        reply = `Running shortcut ${matchedSc}.`;
-        actionSummary = "Shortcut: " + matchedSc;
+        return { reply: `Running shortcut ${matchedSc}.`, actionSummary: "Shortcut: " + matchedSc, keepAwake: null };
       }
     }
 
-    const strippedTarget = cmd
-      .replace(/^(open up|open|launch|start|run|trigger|press|tap|load|bring up|fire up|show me|show|switch to|go to|visit)\s+/, "")
-      .replace(/^(the|my)\s+/, "")
-      .replace(/\s+(app|application|browser|window|button|tile)$/, "")
-      .trim();
-
-    if (!reply && strippedTarget) {
+    const strippedTarget = this._stripTargetPhrase(cmd);
+    if (strippedTarget) {
       const tileMatch = this._findMatchingTile(strippedTarget);
       if (tileMatch) {
         const res = await this.bridge.executeAction(tileMatch.btn, tileMatch.pageName);
         if (res.nextPage && res.nextPage !== tileMatch.pageName) {
           this.bridge.broadcastDeckUpdate(res.nextPage);
         }
-        reply = res.warning || `Opening ${tileMatch.btn.label}.`;
-        actionSummary = `Tile: ${tileMatch.btn.label} (${tileMatch.pageName})`;
+        return {
+          reply: res.warning || `Opening ${tileMatch.btn.label}.`,
+          actionSummary: `Tile: ${tileMatch.btn.label} (${tileMatch.pageName})`,
+          keepAwake: null
+        };
       }
-    }
 
-    if (!reply && strippedTarget) {
       const matchedApp = this._findMatchingApp(strippedTarget);
       if (matchedApp) {
         const resolved = resolveAppPath(matchedApp);
         if (resolved) {
           execFile("/usr/bin/open", ["-a", resolved], () => {});
           const spoken = matchedApp.replace(/^Adobe\s+/i, "");
-          reply = `Opening ${spoken}.`;
-          actionSummary = "Opened " + matchedApp;
+          return { reply: `Opening ${spoken}.`, actionSummary: "Opened " + matchedApp, keepAwake: null };
         }
       }
-    }
 
-    if (!reply && strippedTarget) {
       const site = QUICK_SITES[strippedTarget];
       if (site) {
         execFile("/usr/bin/open", [site.url], () => {});
-        reply = `Opening ${site.label}.`;
-        actionSummary = "Opened " + site.label;
+        return { reply: `Opening ${site.label}.`, actionSummary: "Opened " + site.label, keepAwake: null };
       }
     }
 
-    if (!reply) {
-      const shortHeard = rawCommand.trim().slice(0, 40);
-      reply = shortHeard
-        ? `I heard ${shortHeard}, but didn't find a matching command.`
-        : `Sorry, I didn't catch that command.`;
-      actionSummary = "Unrecognized: " + rawCommand;
+    return null;
+  }
+
+  async executeVoiceCommand(rawCommand, alternatives = []) {
+    this._clearTimers();
+    const usedWake = this._turnUsedWakeWord;
+    this._turnUsedWakeWord = false;
+
+    const rawNorm = normalizeSpeech(rawCommand);
+    const cmd = stripPoliteFillers(rawNorm);
+    if (!cmd) {
+      this._enterStandbyOrFollowup(null);
+      return { ok: false, reply: "" };
     }
 
-    this.lastAction = actionSummary;
+    this.lastHeard = rawCommand;
+    const candidates = [rawCommand, ...(Array.isArray(alternatives) ? alternatives : [])];
+    const seen = new Set();
+    let matched = null;
+    for (const cand of candidates) {
+      const key = normalizeSpeech(cand);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      matched = await this._tryExecuteCandidate(cand);
+      if (matched) break;
+    }
+
+    if (!matched && this.settings.ollamaChatEnabled) {
+      const aiReply = await this._askLocalOllama(rawCommand);
+      if (aiReply) {
+        matched = { reply: aiReply, actionSummary: "AI Chat", keepAwake: true };
+      }
+    }
+
+    if (!matched) {
+      // In Follow-Up / Always-On conversation mode, silently ignore accidental short ambient chatter
+      // so Echo doesn't interrupt your room with "didn't find a matching command"
+      const inConversation = this.settings.conversationMode !== "wake_only" && !usedWake;
+      const looksLikeIntent = /^(open|opened|launch|start|run|show|switch|go|visit|play|pause|mute|set|turn|search|type|dictate|what|who|how|tell|pull|bring)\b/.test(cmd);
+      const wordCount = cmd.split(/\s+/).filter(Boolean).length;
+      if (inConversation && !looksLikeIntent && wordCount <= 2) {
+        this._enterStandbyOrFollowup(null);
+        return { ok: false, reply: "", ignored: true };
+      }
+
+      const shortHeard = rawCommand.trim().slice(0, 40);
+      matched = {
+        reply: shortHeard
+          ? `I heard ${shortHeard}, but didn't find a matching command.`
+          : `Sorry, I didn't catch that command.`,
+        actionSummary: "Unrecognized: " + rawCommand,
+        keepAwake: null
+      };
+    }
+
+    this.lastAction = matched.actionSummary;
     if (this.bridge) {
-      this.bridge.lastEvent = "Voice: " + actionSummary;
+      this.bridge.lastEvent = "Voice: " + matched.actionSummary;
       this.bridge.onChange();
     }
     this.onChange();
-    await this.speak(reply);
-    return { ok: true, reply, actionSummary };
+    await this.speak(matched.reply, false, matched.keepAwake);
+    return { ok: true, reply: matched.reply, actionSummary: matched.actionSummary };
   }
 }
 

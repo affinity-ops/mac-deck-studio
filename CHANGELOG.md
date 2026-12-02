@@ -5,6 +5,22 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.6.4] — 2026-12-02
+
+### Added
+- **Natural Follow-Up & Always-On Conversation Modes (`voice-engine.js`, Voice Modal UI):**
+  - **Natural Follow-Up (Default):** Say *"Hey Echo"* once — after every command or reply, Echo stays awake listening for **25 seconds** (resetting on every turn) so you can have a flowing back-and-forth conversation without repeating the wake word before every sentence. Say *"that's all"*, *"go to sleep"*, or *"stop listening"* (or just pause for 25 s) to return quietly to standby.
+  - **Always-On Mode (No Wake Word Needed):** Toggle **Always-On** inside the Voice panel — or say *"stay listening"* / *"conversation mode"* by voice — to keep Echo continuously listening with zero wake word, and say *"go to sleep"* anytime to pause.
+  - **Smart Ambient Chatter Filtering:** In Follow-Up / Always-On conversation modes, accidental 1–2 word room mumbles that aren't commands are silently ignored instead of interrupting you with unrecognized-command replies.
+  - **Optional Local Ollama AI Chat:** Toggle **Answer general chat questions with local Ollama AI (`127.0.0.1:11434`)** in the Voice panel to answer freeform conversational questions offline using your installed local Ollama model while keeping multi-turn context.
+
+### Improved
+- **Vosk N-Best Recognition (`SetMaxAlternatives(5)`) & UK/Northern English Phonetics (`vosk_recognizer.py`, `voice-engine.js`):**
+  - Evaluates the top 5 Vosk speech hypotheses per utterance against wake words, deck tiles, website domains/URLs, installed apps, and natural commands — dramatically improving accuracy without adding latency.
+  - Added UK/Northern-English phonetic aliases & wake variants (`"i echo"`, `"opened e bay"`, `"open so far"`, `"land kind six"` → LanKinetix, `"affinity"`, `"signz"`, etc.), domain/URL keyword matching on website tiles, and relaxed natural phrasing (*"turn the volume down a bit"*, *"too loud"*, *"back home"*, *"pull up Chrome as well"*).
+
+---
+
 ## [1.6.3] — 2026-12-02
 
 ### Improved

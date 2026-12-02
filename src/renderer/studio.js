@@ -156,6 +156,7 @@
     btnOpenSpeechSettings: document.getElementById("btnOpenSpeechSettings"),
     voiceEnabledCheck: document.getElementById("voiceEnabledCheck"),
     voiceWakeInput: document.getElementById("voiceWakeInput"),
+    voiceConversationSelect: document.getElementById("voiceConversationSelect"),
     voiceAudioSourceSelect: document.getElementById("voiceAudioSourceSelect"),
     voiceProviderSelect: document.getElementById("voiceProviderSelect"),
     voicePiperWrap: document.getElementById("voicePiperWrap"),
@@ -175,6 +176,7 @@
     voiceSpeedValue: document.getElementById("voiceSpeedValue"),
     voiceReplyCheck: document.getElementById("voiceReplyCheck"),
     voiceChimeCheck: document.getElementById("voiceChimeCheck"),
+    voiceOllamaCheck: document.getElementById("voiceOllamaCheck"),
     btnVoiceListenNow: document.getElementById("btnVoiceListenNow"),
     btnVoiceTestSpeak: document.getElementById("btnVoiceTestSpeak"),
     voiceTestCommandInput: document.getElementById("voiceTestCommandInput"),
@@ -1393,8 +1395,11 @@
     els.btnVoice.classList.toggle("voice-awake", st === "awake");
 
     if (st === "awake") {
-      els.voiceBtnLabel.textContent = "Listening...";
-      els.voiceModalState.textContent = "Awake (" + hwTag + ") — speak your command now!";
+      const alwaysOn = vs.conversationMode === "always";
+      els.voiceBtnLabel.textContent = alwaysOn ? "Always-On" : "Listening...";
+      els.voiceModalState.textContent = alwaysOn
+        ? "Always-On Conversation (" + hwTag + ") — just speak naturally!"
+        : "Conversation Active (" + hwTag + ") — speak naturally, no wake word needed!";
     } else if (st === "speaking") {
       els.voiceBtnLabel.textContent = "Speaking...";
       els.voiceModalState.textContent = "Speaking reply on " + (vs.echoConnected && vs.audioSource !== "mac" ? "Echo Show 5 speaker" : "Mac speaker") + "...";
@@ -1462,6 +1467,7 @@
     const [vs, status] = await Promise.all([api.getVoiceSettings(), api.getVoiceStatus()]);
     els.voiceEnabledCheck.checked = Boolean(vs.enabled);
     els.voiceWakeInput.value = vs.wakePhrase || "Hey Echo";
+    els.voiceConversationSelect.value = vs.conversationMode || "followup";
     els.voiceAudioSourceSelect.value = vs.audioSource || "auto";
     els.voiceProviderSelect.value = vs.ttsProvider || (vs.piperInstalled ? "piper" : "macos");
     const rateVal = Math.max(140, Math.min(240, Number(vs.speakRate) || 188));
@@ -1469,6 +1475,7 @@
     updateVoiceSpeedReadout(rateVal);
     els.voiceReplyCheck.checked = vs.replyEnabled !== false;
     els.voiceChimeCheck.checked = vs.chimeEnabled !== false;
+    els.voiceOllamaCheck.checked = Boolean(vs.ollamaChatEnabled);
     els.voiceOpenAiKeyInput.value = vs.openaiApiKey || "";
     els.voiceElevenKeyInput.value = vs.elevenApiKey || "";
 
@@ -1980,6 +1987,7 @@
       return {
         enabled: els.voiceEnabledCheck.checked,
         wakePhrase: els.voiceWakeInput.value.trim() || "Hey Echo",
+        conversationMode: els.voiceConversationSelect.value || "followup",
         audioSource: els.voiceAudioSourceSelect.value,
         ttsProvider: els.voiceProviderSelect.value,
         piperVoice: els.voicePiperSelect.value,
@@ -1991,7 +1999,8 @@
         locale: els.voiceLocaleSelect.value,
         speakRate: Number.parseInt(els.voiceSpeedSlider.value, 10) || 188,
         replyEnabled: els.voiceReplyCheck.checked,
-        chimeEnabled: els.voiceChimeCheck.checked
+        chimeEnabled: els.voiceChimeCheck.checked,
+        ollamaChatEnabled: els.voiceOllamaCheck.checked
       };
     }
 

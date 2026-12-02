@@ -101,12 +101,33 @@ def read_exact(stream, n):
     return bytes(buf)
 
 
+def extract_final_alternatives(raw_json):
+    try:
+        res = json.loads(raw_json)
+    except Exception:
+        return "", []
+    alts = []
+    seen = set()
+    if isinstance(res.get("alternatives"), list):
+        for item in res["alternatives"]:
+            if not isinstance(item, dict):
+                continue
+            t = str(item.get("text") or "").strip()
+            if t and t not in seen:
+                seen.add(t)
+                alts.append(t)
+    primary = str(res.get("text") or "").strip()
+    if primary and primary not in seen:
+        alts.insert(0, primary)
+    best = alts[0] if alts else ""
+    return best, alts[:5]
+
+
 def feed_vosk(rec, pcm_bytes, last_partial):
     if rec.AcceptWaveform(pcm_bytes):
-        res = json.loads(rec.Result())
-        txt = (res.get("text") or "").strip()
+        txt, alts = extract_final_alternatives(rec.Result())
         if txt:
-            emit({"type": "final", "text": txt})
+            emit({"type": "final", "text": txt, "alternatives": alts})
         return ""
     part = json.loads(rec.PartialResult())
     ptxt = (part.get("partial") or "").strip()
@@ -123,6 +144,10 @@ def main():
 
     model = Model(sys.argv[1])
     rec = KaldiRecognizer(model, 16000)
+    try:
+        rec.SetMaxAlternatives(5)
+    except Exception:
+        pass
     paused = False
     last_partial = ""
 
@@ -207,10 +232,9 @@ def main():
             else:
                 if was_active:
                     # Speech ended and hangover elapsed: flush any remaining result and idle cleanly
-                    final_res = json.loads(rec.FinalResult())
-                    final_txt = (final_res.get("text") or "").strip()
+                    final_txt, final_alts = extract_final_alternatives(rec.FinalResult())
                     if final_txt:
-                        emit({"type": "final", "text": final_txt})
+                        emit({"type": "final", "text": final_txt, "alternatives": final_alts})
                     rec.Reset()
                     last_partial = ""
                     was_active = False
