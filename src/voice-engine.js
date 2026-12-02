@@ -201,6 +201,11 @@ function buildWakeVariants(wakePhraseRaw) {
     if (v.startsWith("hey ")) {
       const rest = v.slice(4);
       variants.add("hay " + rest);
+      variants.add("hi " + rest);
+      variants.add("hello " + rest);
+      variants.add("he " + rest);
+      variants.add("ay " + rest);
+      variants.add("eh " + rest);
       variants.add("a " + rest);
       variants.add("the " + rest);
       variants.add("they " + rest);
@@ -214,6 +219,11 @@ function buildWakeVariants(wakePhraseRaw) {
       variants.add(v.replace(/\becho\b/g, "ekko"));
       variants.add(v.replace(/\becho\b/g, "ecko"));
       variants.add(v.replace(/\becho\b/g, "etco"));
+      variants.add(v.replace(/\becho\b/g, "eggo"));
+      variants.add(v.replace(/\becho\b/g, "a co"));
+      variants.add(v.replace(/\becho\b/g, "heck oh"));
+      variants.add(v.replace(/\becho\b/g, "gecko"));
+      variants.add(v.replace(/\becho\b/g, "echoes"));
     }
     if (/\basai\b/.test(v)) {
       variants.add(v.replace(/\basai\b/g, "a s a i"));
@@ -249,6 +259,7 @@ class MacDeckVoiceEngine {
     this.dataDir = options.dataDir;
     this.helperPath = options.helperPath;
     this.voskScriptPath = options.voskScriptPath || null;
+    this.piperWorkerPath = options.piperWorkerPath || null;
     this.bridge = options.bridge;
     this.onChange = options.onChange || (() => {});
 
@@ -261,6 +272,9 @@ class MacDeckVoiceEngine {
 
     this.proc = null;
     this.procMode = null; // "pcm" | "mic"
+    this._piperProc = null;
+    this._piperPending = new Map();
+    this._piperModelLoaded = null;
     this.state = "off"; // off | starting | listening | awake | speaking | waiting_echo | error
     this.localeActive = this.settings.locale;
     this.onDevice = false;
@@ -571,6 +585,7 @@ class MacDeckVoiceEngine {
 
     if (!this.settings.enabled) {
       this.stopRecognizer();
+      this._stopPiperWorker();
     } else if (
       !prev.enabled ||
       prev.locale !== this.settings.locale ||
@@ -579,6 +594,12 @@ class MacDeckVoiceEngine {
     ) {
       this._restartRecognizer();
     } else {
+      if (this.settings.ttsProvider === "piper" && prev.piperVoice !== this.settings.piperVoice) {
+        this._stopPiperWorker();
+        this._prewarmPiperWorker();
+      } else if (this.settings.ttsProvider !== "piper" && prev.ttsProvider === "piper") {
+        this._stopPiperWorker();
+      }
       this.onChange();
     }
     return this.getSettings();
@@ -601,9 +622,10 @@ class MacDeckVoiceEngine {
         }
       }
       if (!dirs.length) return null;
-      // Prefer larger / lgraph models over tiny small models for far better UK/regional accent accuracy
+      // Prefer fast real-time "small" Vosk models (RTF ~0.5x on Intel/Apple Silicon) over
+      // heavy 0.22-lgraph models (which can lag at >2.5x real-time on Intel Macs and feel sluggish).
       dirs.sort((a, b) => {
-        const score = (n) => (n.includes("0.22") && !n.includes("small") ? 3 : (n.includes("lgraph") ? 2 : (n.includes("small") ? 0 : 1)));
+        const score = (n) => (n.includes("small") ? 3 : (!n.includes("lgraph") ? 2 : 1));
         return score(b.name) - score(a.name);
       });
       return dirs[0].full;
@@ -685,6 +707,98 @@ class MacDeckVoiceEngine {
         if (this.settings.enabled && !this._stopping) this.start();
       }, 2000);
     });
+    if (this.settings.ttsProvider === "piper") {
+      this._prewarmPiperWorker();
+    }
+  }
+
+  _prewarmPiperWorker() {
+    if (!this.piperWorkerPath || !fs.existsSync(this.piperWorkerPath) || !fs.existsSync(this.piperPythonPath)) return;
+    const voices = this.listPiperVoices();
+    const chosen = voices.find((v) => v.id === this.settings.piperVoice) || voices[0];
+    if (chosen) {
+      this._ensurePiperWorker(chosen.modelPath);
+    }
+  }
+
+  _ensurePiperWorker(initialModelPath) {
+    if (this._piperProc && !this._piperProc.killed && this._piperProc.stdin && !this._piperProc.stdin.destroyed) {
+      return this._piperProc;
+    }
+    if (!this.piperWorkerPath || !fs.existsSync(this.piperWorkerPath) || !fs.existsSync(this.piperPythonPath)) {
+      return null;
+    }
+    const args = initialModelPath ? [this.piperWorkerPath, initialModelPath] : [this.piperWorkerPath];
+    const child = spawn(this.piperPythonPath, args, { stdio: ["pipe", "pipe", "ignore"] });
+    this._piperProc = child;
+    this._piperModelLoaded = initialModelPath || null;
+    if (child.stdin) {
+      child.stdin.on("error", () => {});
+    }
+
+    let outBuf = "";
+    child.stdout.on("data", (chunk) => {
+      outBuf += chunk.toString("utf8");
+      let nl;
+      while ((nl = outBuf.indexOf("\n")) !== -1) {
+        const line = outBuf.slice(0, nl).trim();
+        outBuf = outBuf.slice(nl + 1);
+        if (!line) continue;
+        let msg;
+        try {
+          msg = JSON.parse(line);
+        } catch (_e) {
+          continue;
+        }
+        if (msg && msg.id && this._piperPending.has(msg.id)) {
+          const entry = this._piperPending.get(msg.id);
+          this._piperPending.delete(msg.id);
+          clearTimeout(entry.timer);
+          if (msg.ok && typeof msg.wavBase64 === "string" && msg.wavBase64.length > 0) {
+            entry.resolve({ buf: Buffer.from(msg.wavBase64, "base64"), ext: ".wav" });
+          } else {
+            entry.resolve(null);
+          }
+        }
+      }
+    });
+
+    const onExit = () => {
+      if (this._piperProc === child) {
+        this._piperProc = null;
+        this._piperModelLoaded = null;
+      }
+      for (const [id, entry] of this._piperPending.entries()) {
+        clearTimeout(entry.timer);
+        entry.resolve(null);
+        this._piperPending.delete(id);
+      }
+    };
+    child.on("close", onExit);
+    child.on("error", onExit);
+    return child;
+  }
+
+  _stopPiperWorker() {
+    if (!this._piperProc) return;
+    const p = this._piperProc;
+    this._piperProc = null;
+    this._piperModelLoaded = null;
+    for (const [id, entry] of this._piperPending.entries()) {
+      clearTimeout(entry.timer);
+      entry.resolve(null);
+      this._piperPending.delete(id);
+    }
+    try {
+      if (p.stdin && !p.stdin.destroyed) {
+        p.stdin.write('{"cmd":"QUIT"}\n');
+      }
+    } catch (_e) {
+      // Ignore
+    }
+    setTimeout(() => {
+      try { p.kill("SIGTERM"); } catch (_e) { /* ignore */ }
+    }, 200);
   }
 
   stopRecognizer() {
@@ -709,6 +823,7 @@ class MacDeckVoiceEngine {
 
   async stop() {
     this.stopRecognizer();
+    this._stopPiperWorker();
     await this.stopSatelliteServer();
   }
 
@@ -768,6 +883,29 @@ class MacDeckVoiceEngine {
     const rate = Number(this.settings.speakRate) || 188;
     // Map speakRate (default 188 -> 0.82 brisk natural pace; lower = slower, higher = faster)
     const lengthScale = Math.max(0.65, Math.min(1.25, Number((0.82 * (188 / rate)).toFixed(2))));
+
+    // Fast path: persistent warm Piper ONNX worker (~120 ms instead of ~1.6 s cold Python spawn)
+    const worker = this._ensurePiperWorker(chosen.modelPath);
+    if (worker && worker.stdin && !worker.stdin.destroyed) {
+      const id = crypto.randomBytes(6).toString("hex");
+      const warmRes = await new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          this._piperPending.delete(id);
+          resolve(null);
+        }, 8000);
+        this._piperPending.set(id, { resolve, timer });
+        try {
+          worker.stdin.write(JSON.stringify({ id, model: chosen.modelPath, text, lengthScale }) + "\n", "utf8");
+        } catch (_e) {
+          clearTimeout(timer);
+          this._piperPending.delete(id);
+          resolve(null);
+        }
+      });
+      if (warmRes) return warmRes;
+    }
+
+    // Fallback: one-shot piper CLI invocation
     const tmpWav = path.join(os.tmpdir(), "mds_piper_" + crypto.randomBytes(6).toString("hex") + ".wav");
     try {
       const ok = await new Promise((resolve) => {
@@ -980,6 +1118,46 @@ class MacDeckVoiceEngine {
     }
   }
 
+  _armAwakeTimeout(ms = 12000) {
+    if (this._awakeTimer) {
+      clearTimeout(this._awakeTimer);
+      this._awakeTimer = null;
+    }
+    this._awakeTimer = setTimeout(() => {
+      if (this.state === "awake" && !this._pendingCommand && this._awakeFinalChunks.length === 0) {
+        this.state = this.proc ? "listening" : "off";
+        this.onChange();
+      }
+    }, ms);
+  }
+
+  _isLikelyCompleteCommand(rawText) {
+    const cmd = stripPoliteFillers(normalizeSpeech(rawText));
+    if (!cmd || isIncompleteCommand(cmd)) return false;
+    if (
+      /^(hello|hi|hey|are you there|good morning|good afternoon|good evening|thank you|thanks|cheers)$/.test(cmd) ||
+      /(what time is it|whats the time|tell me the time|what time|^time$|whats the date|what day is it|todays date|^date$|system stats|cpu usage|how is my mac|hows my mac|^stats$)/.test(cmd) ||
+      /^(set )?(the )?volume( to)? (\d{1,3})(\s*percent)?$/.test(cmd) ||
+      /^(mute|unmute|toggle mute|mute volume|mute sound|mute the sound|mute audio|volume up|louder|turn it up|turn the volume up|turn volume up|increase volume|increase the volume|volume down|quieter|turn it down|turn the volume down|turn volume down|decrease volume|lower volume|lower the volume|play|pause|play music|pause music|stop music|resume music|play pause|next|next track|next song|skip|skip track|skip song|previous|previous track|previous song|last song|go back|screenshot|take a screenshot|capture screen|mission control|show windows|all windows|sleep display|sleep screen|turn off screen|turn off the screen|display sleep|go home|all pages|show pages)$/.test(cmd)
+    ) {
+      return true;
+    }
+    if (/^(switch to|go to|show|open page)\s+(.+)$/.test(cmd)) {
+      const targetRaw = cmd.replace(/^(switch to|go to|show|open page)\s+/, "");
+      return Boolean(this._findMatchingPage(targetRaw));
+    }
+    const strippedTarget = cmd
+      .replace(/^(open up|open|launch|start|run|trigger|press|tap|load|bring up|fire up|show me|show|switch to|go to|visit)\s+/, "")
+      .replace(/^(the|my)\s+/, "")
+      .replace(/\s+(app|application|browser|window|button|tile)$/, "")
+      .trim();
+    if (!strippedTarget) return false;
+    if (QUICK_SITES[strippedTarget]) return true;
+    if (this._findMatchingTile(strippedTarget)) return true;
+    if (this._findMatchingApp(strippedTarget)) return true;
+    return false;
+  }
+
   _enterAwake(initialCommand, playChime = true) {
     this._clearTimers();
     this.state = "awake";
@@ -994,12 +1172,7 @@ class MacDeckVoiceEngine {
       this._handledOffset = 0;
       this._lastRawTranscript = "";
       this._sendHelperCmd("ROTATE");
-      this._awakeTimer = setTimeout(() => {
-        if (this.state === "awake" && !this._pendingCommand && this._awakeFinalChunks.length === 0) {
-          this.state = this.proc ? "listening" : "off";
-          this.onChange();
-        }
-      }, 7500);
+      this._armAwakeTimeout(12000);
     } else {
       this._scheduleCommandExecution(initialCommand, false);
     }
@@ -1014,10 +1187,21 @@ class MacDeckVoiceEngine {
     if (this._commandDebounce) {
       clearTimeout(this._commandDebounce);
     }
-    // If phrase is still just a prefix ("open", "please open", "switch to", "set volume to"),
-    // give the user plenty of relaxed breathing room (2.2s) instead of cutting off mid-sentence!
+    // Natural, relaxed turn-taking:
+    // - Incomplete prefix ("open", "please open", "switch to", "search for") -> wait calmly (3.0 s)
+    // - Complete recognized command on Vosk final -> execute promptly (220 ms)
+    // - Complete recognized command still on partial -> wait 1.1 s in case user adds more words
+    // - Multi-word / not-yet-matched phrase -> wait 750 ms on final / 1.65 s on partial
     const incomplete = isIncompleteCommand(cmdText);
-    const delayMs = incomplete ? 2200 : (isFinal ? 520 : 1250);
+    const complete = !incomplete && this._isLikelyCompleteCommand(cmdText);
+    let delayMs;
+    if (incomplete) {
+      delayMs = 3000;
+    } else if (complete) {
+      delayMs = isFinal ? 220 : 1100;
+    } else {
+      delayMs = isFinal ? 750 : 1650;
+    }
     this._commandDebounce = setTimeout(() => {
       const toRun = this._pendingCommand.trim();
       this._pendingCommand = "";
@@ -1065,6 +1249,7 @@ class MacDeckVoiceEngine {
         }
         if (isOnlyFiller(combined)) {
           // User said a filler like "please" / "can you" — keep waiting calmly for the real command
+          this._armAwakeTimeout(12000);
           this.onChange();
           return;
         }
@@ -1081,19 +1266,19 @@ class MacDeckVoiceEngine {
         const afterWake = fresh.slice(idx + v.length).trim();
         if (!afterWake) {
           if (isFinal) {
-            // User finished saying just the wake phrase ("Hey Echo") — chime & wait for command
+            // User finished saying just the wake phrase ("Hey Echo") — chime & wait calmly for command
             this._handledOffset = norm.length;
             this._enterAwake("", true);
           } else if (!this._wakeHoldTimer) {
-            // Wait briefly in case user is speaking a one-shot command ("Hey Echo, please open Safari")
-            // without cutting off their microphone with a mid-sentence wake chime or ROTATE
+            // Give a relaxed 1.05 s natural breath window in case the user is speaking a one-shot
+            // command ("Hey Echo ... please open Safari") so the wake chime never interrupts their mic
             this._wakeHoldTimer = setTimeout(() => {
               this._wakeHoldTimer = null;
               if (this.state === "listening") {
                 this._handledOffset = this._lastRawTranscript.length;
                 this._enterAwake("", true);
               }
-            }, 620);
+            }, 1050);
           }
           this.onChange();
         } else {
@@ -1106,12 +1291,7 @@ class MacDeckVoiceEngine {
             this._handledOffset = isFinal ? norm.length : (norm.length - afterWake.length);
             this._awakeFinalChunks = isFinal ? [afterWake] : [];
             this.state = "awake";
-            this._awakeTimer = setTimeout(() => {
-              if (this.state === "awake" && !this._pendingCommand) {
-                this.state = this.proc ? "listening" : "off";
-                this.onChange();
-              }
-            }, 7500);
+            this._armAwakeTimeout(12000);
             this.onChange();
             return;
           }

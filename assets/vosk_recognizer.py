@@ -29,11 +29,11 @@ from vosk import KaldiRecognizer, Model, SetLogLevel
 SetLogLevel(-1)
 
 # Echo Show 5 streams 3200-byte (100 ms) 16 kHz 16-bit mono PCM chunks.
-# Keep 600 ms of pre-roll so wake words are never clipped when waking from idle,
-# and hold decoding active for 3.0 s after speech ends so Vosk finalizes cleanly.
-PRE_ROLL_CHUNKS = 6
-HANGOVER_CHUNKS = 30
-WAKE_FORCE_CHUNKS = 80
+# Keep 800 ms of pre-roll so wake words are never clipped when waking from idle,
+# and hold decoding active for 3.5 s after speech ends so Vosk finalizes cleanly.
+PRE_ROLL_CHUNKS = 8
+HANGOVER_CHUNKS = 35
+WAKE_FORCE_CHUNKS = 120
 MIC_GAIN = 1.5
 
 
@@ -179,8 +179,8 @@ def main():
                 break
         elif msg_type == 1 and not paused:
             rms, peak = measure_pcm16(payload)
-            rms_thresh = max(140.0, noise_floor * 2.2)
-            peak_thresh = max(550.0, noise_floor * 5.0)
+            rms_thresh = max(65.0, noise_floor * 1.65)
+            peak_thresh = max(280.0, noise_floor * 3.2)
             is_speech = (rms >= rms_thresh) or (peak >= peak_thresh)
 
             if force_active_chunks > 0:

@@ -454,6 +454,7 @@ if (!gotSingleInstanceLock) {
       dataDir: app.getPath("userData"),
       helperPath: getResourcePath("mac-deck-voice"),
       voskScriptPath: getResourcePath("vosk_recognizer.py"),
+      piperWorkerPath: getResourcePath("piper_worker.py"),
       bridge,
       onChange: () => pushVoiceStatusToRenderer()
     });

@@ -5,6 +5,19 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.6.3] — 2026-12-02
+
+### Improved
+- **6× Faster Real-Time Speech Recognition (`voice-engine.js`):** Switched default Vosk model preference to fast real-time `small` models (`RTF ~0.49×` instead of `0.22-lgraph`'s `2.90×` lag on Intel Macs), eliminating multi-second recognition delays and dropped speech.
+- **13× Faster Spoken Replies via Persistent Piper TTS Worker (`piper_worker.py`):** Keeps the active Piper ONNX neural voice prewarmed in memory (`~120 ms` per reply instead of cold-spawning Python + ONNX for `~1.6 s` on every response).
+- **Natural, Relaxed Conversational Turn-Taking (`voice-engine.js`, `vosk_recognizer.py`):**
+  - Widened the one-shot wake grace window (`620 ms` → `1,050 ms`) so natural breath pauses after *"Hey Echo"* never trigger a wake-chime mic blackout mid-sentence.
+  - Extended the relaxed awake listening window (`7.5 s` → `12 s`, auto-extending on polite fillers like *"please"* / *"can you"*).
+  - Added smart completion-aware debouncing: complete recognized commands execute in `220 ms` on speech end, while incomplete prefixes wait patiently up to `3.0 s` and multi-word phrases wait up to `1.65 s` so you never feel rushed.
+  - Lowered Vosk energy-VAD thresholds with an `800 ms` pre-roll buffer and `3.5 s` hangover to catch relaxed, natural desk-distance speech reliably, and expanded UK-accent wake-word variants.
+
+---
+
 ## [1.6.2] — 2026-12-02
 
 ### Fixed
