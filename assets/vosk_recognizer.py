@@ -28,13 +28,14 @@ from vosk import KaldiRecognizer, Model, SetLogLevel
 
 SetLogLevel(-1)
 
-# Echo Show 5 streams 3200-byte (100 ms) 16 kHz 16-bit mono PCM chunks.
-# Keep 800 ms of pre-roll so wake words are never clipped when waking from idle,
-# and hold decoding active for 3.5 s after speech ends so Vosk finalizes cleanly.
+# Only gate silence on heavy large/lgraph models (which burn high CPU on Intel Macs).
+# Fast small models (~4% CPU) run 100% continuously so soft syllables are NEVER chopped.
 PRE_ROLL_CHUNKS = 8
 HANGOVER_CHUNKS = 35
 WAKE_FORCE_CHUNKS = 120
-MIC_GAIN = 1.5
+MIN_GAIN = 1.0
+MAX_GAIN = 3.5
+TARGET_PEAK = 11000.0
 
 
 def measure_pcm16(raw_bytes):
@@ -60,13 +61,13 @@ def measure_pcm16(raw_bytes):
     return rms, peak
 
 
-def boost_pcm16(raw_bytes, gain=MIC_GAIN):
+def boost_pcm16(raw_bytes, gain=1.5):
     """Apply soft-clipped gain to 16-bit signed LE mono PCM (C-accelerated when audioop is available)."""
     even_len = len(raw_bytes) - (len(raw_bytes) % 2)
     if even_len <= 0:
         return b""
     buf = raw_bytes[:even_len]
-    if gain == 1.0:
+    if abs(gain - 1.0) < 0.05:
         return buf
     if audioop is not None:
         return audioop.mul(buf, 2, gain)
@@ -142,7 +143,11 @@ def main():
         emit({"type": "error", "code": "no_model", "message": "Vosk speech model directory not found."})
         sys.exit(1)
 
-    model = Model(sys.argv[1])
+    model_path = sys.argv[1]
+    model_name = os.path.basename(model_path.rstrip("/")).lower()
+    use_vad_gate = "small" not in model_name
+
+    model = Model(model_path)
     rec = KaldiRecognizer(model, 16000)
     try:
         rec.SetMaxAlternatives(5)
@@ -151,9 +156,12 @@ def main():
     paused = False
     last_partial = ""
 
-    # Lightweight energy VAD state to avoid running Kaldi 24/7 on ambient room silence.
+    # Smooth AGC (gentle 1.0x - 3.5x boost so quiet desk speech is clear without clipping loud speech)
+    cur_gain = 2.0
+
+    # Energy VAD state (only used on heavy non-small models)
     pre_roll = deque(maxlen=PRE_ROLL_CHUNKS)
-    noise_floor = 100.0
+    noise_floor = 80.0
     active_chunks = 0
     force_active_chunks = 0
     was_active = False
@@ -196,7 +204,6 @@ def main():
                 rec.Reset()
                 last_partial = ""
                 pre_roll.clear()
-                # Keep recognizer fully active for 8 s after wake / push-to-talk
                 force_active_chunks = WAKE_FORCE_CHUNKS
                 active_chunks = max(active_chunks, HANGOVER_CHUNKS)
                 was_active = True
@@ -204,6 +211,20 @@ def main():
                 break
         elif msg_type == 1 and not paused:
             rms, peak = measure_pcm16(payload)
+            # Smooth automatic gain control: lift quiet speech cleanly, duck fast if loud
+            if peak > 300:
+                desired = max(MIN_GAIN, min(MAX_GAIN, TARGET_PEAK / float(peak)))
+                if desired < cur_gain:
+                    cur_gain = cur_gain * 0.5 + desired * 0.5  # fast duck to prevent clipping
+                else:
+                    cur_gain = cur_gain * 0.85 + desired * 0.15  # smooth lift for soft speech
+            boosted = boost_pcm16(payload, cur_gain)
+
+            if not use_vad_gate:
+                # Continuous full-stream decoding for fast small models (zero chopped syllables)
+                last_partial = feed_vosk(rec, boosted, last_partial)
+                continue
+
             rms_thresh = max(65.0, noise_floor * 1.65)
             peak_thresh = max(280.0, noise_floor * 3.2)
             is_speech = (rms >= rms_thresh) or (peak >= peak_thresh)
@@ -214,16 +235,13 @@ def main():
             if is_speech:
                 active_chunks = HANGOVER_CHUNKS
             else:
-                # Slowly track ambient room noise floor while quiet
                 if rms > 0.0:
-                    noise_floor = max(30.0, min(450.0, noise_floor * 0.96 + rms * 0.04))
+                    noise_floor = max(30.0, min(400.0, noise_floor * 0.96 + rms * 0.04))
                 if active_chunks > 0:
                     active_chunks -= 1
 
             if active_chunks > 0 or force_active_chunks > 0:
-                boosted = boost_pcm16(payload, MIC_GAIN)
                 if not was_active:
-                    # Flush pre-roll chunks so the opening syllable ("Hey...") is never clipped
                     for prev in pre_roll:
                         last_partial = feed_vosk(rec, prev, last_partial)
                     pre_roll.clear()
@@ -231,14 +249,13 @@ def main():
                 last_partial = feed_vosk(rec, boosted, last_partial)
             else:
                 if was_active:
-                    # Speech ended and hangover elapsed: flush any remaining result and idle cleanly
                     final_txt, final_alts = extract_final_alternatives(rec.FinalResult())
                     if final_txt:
                         emit({"type": "final", "text": final_txt, "alternatives": final_alts})
                     rec.Reset()
                     last_partial = ""
                     was_active = False
-                pre_roll.append(boost_pcm16(payload, MIC_GAIN))
+                pre_roll.append(boosted)
 
 
 if __name__ == "__main__":

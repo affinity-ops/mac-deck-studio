@@ -1424,6 +1424,17 @@ select:focus-visible {
   box-shadow: 0 0 0 3px rgba(255, 214, 10, 0.24);
 }
 
+.voice-dot.paused {
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
+}
+
+.btn-voice-paused {
+  border-color: rgba(245, 158, 11, 0.55) !important;
+  color: #fbbf24 !important;
+  background: rgba(245, 158, 11, 0.14) !important;
+}
+
 .voice-dot.error {
   background: #ff453a;
 }

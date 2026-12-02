@@ -89,6 +89,13 @@ function updateTrayMenu() {
       }
     },
     {
+      label: voiceStatus && voiceStatus.paused ? "Resume Voice Mic" : "Pause Voice Mic",
+      enabled: Boolean(voiceStatus && voiceStatus.enabled),
+      click: () => {
+        if (voiceEngine) voiceEngine.togglePause();
+      }
+    },
+    {
       label: "Listen Now (Push to Talk)",
       click: () => {
         if (voiceEngine) voiceEngine.triggerPushToTalk();
@@ -354,6 +361,8 @@ function registerIpc() {
 
   ipcMain.handle("studio:voiceListenNow", async () => voiceEngine.triggerPushToTalk());
 
+  ipcMain.handle("studio:voiceTogglePause", async () => voiceEngine.togglePause());
+
   ipcMain.handle("studio:voiceTestSpeak", async () => {
     const wake = voiceEngine.settings.wakePhrase.split(",")[0].trim() || "Hey Echo";
     await voiceEngine.speak(`Hello! I am ready and listening for ${wake}.`, true);
@@ -442,6 +451,9 @@ if (!gotSingleInstanceLock) {
       onChange: () => pushStatusToRenderer(),
       onVoiceTrigger: () => {
         if (voiceEngine) voiceEngine.triggerPushToTalk();
+      },
+      onVoicePauseToggle: () => {
+        if (voiceEngine) voiceEngine.togglePause();
       },
       onNetworkChange: (host) => {
         if (voiceEngine) {

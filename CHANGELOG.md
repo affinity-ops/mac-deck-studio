@@ -5,6 +5,26 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.6.5] — 2026-12-02
+
+### Added
+- **One-Click Pause / Resume Mic Button Everywhere (`index.html`, `studio.js`, `main.js`, `bridge-server.js`):**
+  - Added a dedicated **Pause Mic / Resume Mic** button right in the top toolbar, inside the Voice Assistant modal, in the macOS Menu Bar Tray, and as a **`Pause Mic` (`voice_pause`)** deck tile you can tap directly on your Echo Show 5.
+- **Built-In Live Weather, BBC News, Quick Facts, Timers & Math (`voice-engine.js` — Zero API Keys):**
+  - **Live Weather:** Ask *"what's the weather like?"*, *"weather in London"*, or *"is it going to rain?"* (powered by Open-Meteo + automatic local city lookup).
+  - **Live BBC News Headlines:** Ask *"get me the news"*, *"what's in the news?"*, *"tech news"*, *"world news"*, or *"sport news"* to hear the latest top 3 BBC headlines aloud.
+  - **Instant Quick Facts:** Ask *"who is..."*, *"what is..."*, or *"tell me about..."* for concise spoken Wikipedia summaries.
+  - **Voice Timers & Reminders:** Say *"set a timer for 5 minutes"*, *"remind me in 10 minutes to..."*, *"how long left on my timer"*, or *"cancel timer"* (chimes and announces right on your Echo Show 5 speaker).
+  - **Quick Math:** Ask *"what's 15 percent of 240?"* or *"what is 18 times 7?"* for instant spoken answers.
+
+### Fixed
+- **Dropped Words on Desk-Distance Speech (`vosk_recognizer.py`, `voice-engine.js`):**
+  - Disabled the silence VAD gate on fast `small` Vosk models (which already run at ~4% CPU continuously) and added gentle smooth AGC (`1.0×–3.5×`) so soft/desk-distance syllables are never chopped or distorted.
+  - Fixed a `_handledOffset` slicing bug where Vosk `final` results could trim the start of subsequent utterances, and allowed start-of-phrase `"echo ..."` wake matching when Vosk drops the breathy `"hey"` on far-field mics.
+  - Tightened Follow-Up listening window to a crisp `15 s` that no longer extends indefinitely on background noise.
+
+---
+
 ## [1.6.4] — 2026-12-02
 
 ### Added

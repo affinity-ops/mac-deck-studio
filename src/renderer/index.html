@@ -28,6 +28,9 @@
           <span class="voice-dot" id="voiceDot"></span>
           <span id="voiceBtnLabel">Voice</span>
         </button>
+        <button type="button" class="btn btn-secondary hidden" id="btnVoicePause" title="Pause or resume Echo voice microphone">
+          Pause Mic
+        </button>
         <button type="button" class="btn btn-ghost" id="btnAbout">About</button>
         <button type="button" class="btn btn-secondary" id="btnSettings">Settings</button>
         <button type="button" class="btn btn-secondary" id="btnShowOnEcho" title="Switch Echo Show 5 to the currently selected page">
@@ -351,7 +354,7 @@
           <div class="field-group">
             <label class="field-label" for="voiceConversationSelect">Conversation Style</label>
             <select id="voiceConversationSelect" class="input">
-              <option value="followup">Natural Follow-Up (stays listening 25s)</option>
+              <option value="followup">Natural Follow-Up (stays listening 15s)</option>
               <option value="always">Always-On (No Wake Word Needed)</option>
               <option value="wake_only">Wake Word Before Every Command</option>
             </select>
@@ -443,6 +446,7 @@
         </label>
 
         <div class="voice-test-row">
+          <button type="button" class="btn btn-secondary" id="btnVoiceModalPause">Pause Mic</button>
           <button type="button" class="btn btn-secondary" id="btnVoiceListenNow">Listen Now</button>
           <button type="button" class="btn btn-secondary" id="btnVoiceTestSpeak">Test Voice Reply</button>
         </div>
@@ -450,22 +454,22 @@
         <div class="field-group">
           <label class="field-label" for="voiceTestCommandInput">Test a Command (without speaking)</label>
           <div class="move-row">
-            <input type="text" id="voiceTestCommandInput" class="input" placeholder="e.g. open Safari, what time is it, switch to dev" autocomplete="off">
+            <input type="text" id="voiceTestCommandInput" class="input" placeholder="e.g. what's the weather, get me the news, open Safari" autocomplete="off">
             <button type="button" class="btn btn-secondary" id="btnVoiceRunText">Run</button>
           </div>
         </div>
 
         <div class="voice-examples">
-          <div class="voice-examples-title">What you can say after your wake word:</div>
+          <div class="voice-examples-title">What you can ask or say:</div>
           <div class="voice-examples-grid">
-            <span>"open Photoshop / Chrome / Spotify"</span>
-            <span>"switch to dev / emails / all pages"</span>
-            <span>"play / pause / next track / mute"</span>
-            <span>"set volume to 50 / volume up"</span>
-            <span>"type Hello from my desk" (dictate)</span>
-            <span>"search for weather today"</span>
-            <span>"what time is it / system stats"</span>
-            <span>Any tile name on your deck!</span>
+            <span>"what's the weather like / in London?"</span>
+            <span>"get me the news / tech news"</span>
+            <span>"who is... / what is... / tell me about..."</span>
+            <span>"set a timer for 5 minutes"</span>
+            <span>"what is 15 percent of 240?"</span>
+            <span>"open Safari / eBay / LanKinetix"</span>
+            <span>"turn the volume down a bit / mute"</span>
+            <span>"stay listening" / "go to sleep"</span>
           </div>
         </div>
       </div>
@@ -488,7 +492,7 @@
           <div class="about-icon" id="aboutIcon" aria-hidden="true"></div>
           <div>
             <h3 class="about-name">Mac Deck Studio</h3>
-            <p class="about-version">Version 1.6.4 · Free &amp; Open Source (MIT)</p>
+            <p class="about-version">Version 1.6.5 · Free &amp; Open Source (MIT)</p>
           </div>
         </div>
         <p class="about-copy">

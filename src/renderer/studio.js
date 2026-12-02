@@ -48,6 +48,7 @@
     btnUpdateAvailable: document.getElementById("btnUpdateAvailable"),
     lastEvent: document.getElementById("lastEvent"),
     btnVoice: document.getElementById("btnVoice"),
+    btnVoicePause: document.getElementById("btnVoicePause"),
     voiceDot: document.getElementById("voiceDot"),
     voiceBtnLabel: document.getElementById("voiceBtnLabel"),
     bridgeEndpoint: document.getElementById("bridgeEndpoint"),
@@ -177,6 +178,7 @@
     voiceReplyCheck: document.getElementById("voiceReplyCheck"),
     voiceChimeCheck: document.getElementById("voiceChimeCheck"),
     voiceOllamaCheck: document.getElementById("voiceOllamaCheck"),
+    btnVoiceModalPause: document.getElementById("btnVoiceModalPause"),
     btnVoiceListenNow: document.getElementById("btnVoiceListenNow"),
     btnVoiceTestSpeak: document.getElementById("btnVoiceTestSpeak"),
     voiceTestCommandInput: document.getElementById("voiceTestCommandInput"),
@@ -1394,7 +1396,23 @@
     els.btnVoice.classList.toggle("voice-active", st === "listening" || st === "speaking");
     els.btnVoice.classList.toggle("voice-awake", st === "awake");
 
-    if (st === "awake") {
+    const isPaused = st === "paused" || Boolean(vs.paused);
+    const voiceEnabled = Boolean(vs.enabled);
+    if (els.btnVoicePause) {
+      els.btnVoicePause.classList.toggle("hidden", !voiceEnabled);
+      els.btnVoicePause.textContent = isPaused ? "Resume Mic" : "Pause Mic";
+      els.btnVoicePause.classList.toggle("btn-voice-paused", isPaused);
+    }
+    if (els.btnVoiceModalPause) {
+      els.btnVoiceModalPause.disabled = !voiceEnabled;
+      els.btnVoiceModalPause.textContent = isPaused ? "Resume Mic" : "Pause Mic";
+      els.btnVoiceModalPause.classList.toggle("btn-voice-paused", isPaused);
+    }
+
+    if (st === "paused") {
+      els.voiceBtnLabel.textContent = "Mic Paused";
+      els.voiceModalState.textContent = "Microphone Paused — click Resume Mic whenever you're ready";
+    } else if (st === "awake") {
       const alwaysOn = vs.conversationMode === "always";
       els.voiceBtnLabel.textContent = alwaysOn ? "Always-On" : "Listening...";
       els.voiceModalState.textContent = alwaysOn
@@ -1970,6 +1988,21 @@
     });
 
     els.btnVoice.addEventListener("click", openVoiceModal);
+    async function handleToggleVoicePause() {
+      if (!api.voiceTogglePause) return;
+      try {
+        const res = await api.voiceTogglePause();
+        showToast(res && res.paused ? "Echo microphone paused" : "Echo microphone resumed");
+      } catch (err) {
+        showToast(err.message || "Could not toggle microphone pause", true);
+      }
+    }
+    if (els.btnVoicePause) {
+      els.btnVoicePause.addEventListener("click", handleToggleVoicePause);
+    }
+    if (els.btnVoiceModalPause) {
+      els.btnVoiceModalPause.addEventListener("click", handleToggleVoicePause);
+    }
     els.btnCloseVoice.addEventListener("click", closeVoiceModal);
     els.btnCancelVoice.addEventListener("click", closeVoiceModal);
     els.voiceBackdrop.addEventListener("click", (ev) => {

@@ -60,7 +60,53 @@ const ALLOWED_LOCALE_IDS = new Set(ALLOWED_LOCALES.map((l) => l.id));
 const ALLOWED_MACOS_VOICE_IDS = new Set(MACOS_VOICES.map((v) => v.id));
 const ALLOWED_OPENAI_VOICE_IDS = new Set(OPENAI_VOICES.map((v) => v.id));
 const ELEVEN_VOICE_ID_RE = /^[a-zA-Z0-9]{10,40}$/;
-const FOLLOWUP_WINDOW_MS = 25000;
+const FOLLOWUP_WINDOW_MS = 15000;
+
+const WMO_WEATHER_DESC = {
+  0: "clear skies",
+  1: "mostly clear",
+  2: "partly cloudy",
+  3: "overcast",
+  45: "foggy",
+  48: "freezing fog",
+  51: "light drizzle",
+  53: "drizzle",
+  55: "heavy drizzle",
+  56: "freezing drizzle",
+  57: "heavy freezing drizzle",
+  61: "light rain",
+  63: "rain",
+  65: "heavy rain",
+  66: "freezing rain",
+  67: "heavy freezing rain",
+  71: "light snow",
+  73: "snow",
+  75: "heavy snow",
+  77: "snow grains",
+  80: "light rain showers",
+  81: "rain showers",
+  82: "heavy rain showers",
+  85: "light snow showers",
+  86: "heavy snow showers",
+  95: "thunderstorms",
+  96: "thunderstorms with hail",
+  99: "heavy thunderstorms with hail"
+};
+
+function decodeXmlEntities(str) {
+  return String(str || "")
+    .replace(/^<!\[CDATA\[/, "")
+    .replace(/\]\]>$/, "")
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(Number.parseInt(n, 10) || 32))
+    .replace(/<[^>]+>/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 const QUICK_SITES = {
   youtube: { label: "YouTube", url: "https://www.youtube.com" },
@@ -349,6 +395,9 @@ class MacDeckVoiceEngine {
     this._awakeFinalChunks = [];
     this._turnUsedWakeWord = false;
     this._chatHistory = [];
+    this._userPaused = false;
+    this._cachedGeo = null; // { city, lat, lon, fetchedAt }
+    this._activeTimers = []; // [{ id, label, endsAt, handle }]
     this._handledOffset = 0;
     this._lastRawTranscript = "";
     this._speaking = false;
@@ -465,6 +514,7 @@ class MacDeckVoiceEngine {
   getStatus() {
     return {
       enabled: this.settings.enabled,
+      paused: this._userPaused,
       state: this.state,
       wakePhrase: this.settings.wakePhrase,
       conversationMode: this.settings.conversationMode,
@@ -601,6 +651,7 @@ class MacDeckVoiceEngine {
             this.proc &&
             this.procMode === "pcm" &&
             !this._speaking &&
+            !this._userPaused &&
             this.proc.stdin &&
             !this.proc.stdin.destroyed &&
             !this.proc.stdin.writableEnded &&
@@ -896,6 +947,10 @@ class MacDeckVoiceEngine {
   async stop() {
     this.stopRecognizer();
     this._stopPiperWorker();
+    for (const t of this._activeTimers) {
+      clearTimeout(t.handle);
+    }
+    this._activeTimers = [];
     await this.stopSatelliteServer();
   }
 
@@ -927,11 +982,59 @@ class MacDeckVoiceEngine {
     }
   }
 
+  setPaused(paused) {
+    const next = Boolean(paused);
+    this._userPaused = next;
+    this._clearTimers();
+    this._pendingCommand = "";
+    this._pendingAlts = [];
+    this._awakeFinalChunks = [];
+    this._handledOffset = 0;
+    this._lastRawTranscript = "";
+    if (!this.settings.enabled || !this.proc) {
+      this.state = this.settings.enabled ? (this._desiredHelperMode() ? "starting" : "waiting_echo") : "off";
+      this.onChange();
+      return { paused: this._userPaused, state: this.state };
+    }
+    if (next) {
+      this._sendHelperCmd("PAUSE");
+      this.state = "paused";
+      if (this.bridge) {
+        this.bridge.lastEvent = "Voice: Microphone paused";
+        this.bridge.onChange();
+      }
+    } else {
+      this._sendHelperCmd("RESUME");
+      if (this.settings.conversationMode === "always") {
+        this._sendHelperCmd("WAKE");
+        this.state = "awake";
+      } else {
+        this.state = "listening";
+      }
+      if (this.bridge) {
+        this.bridge.lastEvent = "Voice: Microphone resumed";
+        this.bridge.onChange();
+      }
+    }
+    this.onChange();
+    return { paused: this._userPaused, state: this.state };
+  }
+
+  togglePause() {
+    if (!this.settings.enabled) {
+      return { paused: true, state: "off" };
+    }
+    return this.setPaused(!this._userPaused);
+  }
+
   triggerPushToTalk() {
+    this._userPaused = false;
     if (!this.settings.enabled) {
       this.settings.enabled = true;
       fs.writeFileSync(this.settingsPath, JSON.stringify(this.settings, null, 2) + "\n", { mode: 0o600 });
       this.start();
+    } else {
+      this._sendHelperCmd("RESUME");
     }
     this._enterAwake("");
     return { ok: true };
@@ -1122,6 +1225,13 @@ class MacDeckVoiceEngine {
     this._awakeFinalChunks = [];
     this._turnUsedWakeWord = false;
 
+    if (this._userPaused) {
+      this.state = "paused";
+      this._sendHelperCmd("PAUSE");
+      this.onChange();
+      return;
+    }
+
     const stayOpen = keepAwake === true || (keepAwake === null && this.settings.conversationMode !== "wake_only");
     if (this.settings.conversationMode === "always" && keepAwake !== false) {
       this.state = "awake";
@@ -1200,7 +1310,10 @@ class MacDeckVoiceEngine {
         this.lastError = "";
         this._handledOffset = 0;
         this._lastRawTranscript = "";
-        if (this.settings.conversationMode === "always") {
+        if (this._userPaused) {
+          this.state = "paused";
+          this._sendHelperCmd("PAUSE");
+        } else if (this.settings.conversationMode === "always") {
           this.state = "awake";
         } else if (this.state !== "awake") {
           this.state = "listening";
@@ -1218,7 +1331,7 @@ class MacDeckVoiceEngine {
     }
 
     if (msg.type === "partial" || msg.type === "final") {
-      if (this._speaking) return;
+      if (this._speaking || this._userPaused) return;
       const alts = Array.isArray(msg.alternatives) ? msg.alternatives.map((a) => String(a || "")) : [];
       this._onTranscript(String(msg.text || ""), msg.type === "final", alts);
     }
@@ -1248,6 +1361,10 @@ class MacDeckVoiceEngine {
     if (
       /^(hello|hi|hey|are you there|good morning|good afternoon|good evening|thank you|thanks|cheers|how are you|hows it going|whats up|what can you do|who are you|stay listening|keep listening|always listen|conversation mode|go to sleep|stop listening|standby|wake word mode|thats all|im done|all done|goodbye|bye|never mind|nevermind|cancel|forget it)$/.test(cmd) ||
       /(what time is it|whats the time|tell me the time|what time|^time$|whats the date|what day is it|todays date|^date$|system stats|cpu usage|how is my mac|hows my mac|^stats$)/.test(cmd) ||
+      /\b(weather|forecast|temperature|going to rain|raining outside|how cold is it|how warm is it|how hot is it)\b/.test(cmd) ||
+      /\b(news|headlines|bbc news|tech news|world news|business news|sports? news)\b/.test(cmd) ||
+      /\b(set a timer|set timer|timer for|cancel timer|cancel the timer|stop timer|how long left|time left on)\b/.test(cmd) ||
+      /^(who is|who was|what is|what are|tell me about)\s+\S+/.test(cmd) ||
       /^(set )?(the )?volume( to)? (\d{1,3})(\s*percent)?$/.test(cmd) ||
       /\b(mute|unmute|volume up|louder|turn (it|the volume|volume) up|increase (the )?volume|volume down|quieter|too loud|turn (it|the volume|volume) down|decrease (the )?volume|lower (the )?volume|play music|pause music|stop music|resume music|play pause|next track|next song|skip track|skip song|skip this|previous track|previous song|last song|screenshot|mission control|sleep display|sleep screen|go home|back home|all pages|show pages)\b/.test(cmd) ||
       /^(play|pause|next|skip|previous|go back)$/.test(cmd)
@@ -1350,7 +1467,13 @@ class MacDeckVoiceEngine {
     const norm = normalizeSpeech(rawText);
     if (!norm) return;
 
+    const isVoskPcm = this.procMode === "pcm";
     const variants = buildWakeVariants(this.settings.wakePhrase);
+    // If wake phrase is two words like "Hey Echo", also accept starting an utterance with just
+    // the second word ("echo ...") since Vosk often drops the soft breathy "hey" on far-field mics.
+    const primaryWakeWords = normalizeSpeech(this.settings.wakePhrase.split(",")[0] || "hey echo").split(/\s+/);
+    const shortWakeName = primaryWakeWords.length >= 2 && primaryWakeWords[1].length >= 4 ? primaryWakeWords[1] : "";
+
     const normAlts = (Array.isArray(alternatives) ? alternatives : [])
       .map((a) => normalizeSpeech(a))
       .filter((a) => a && a !== norm);
@@ -1365,8 +1488,23 @@ class MacDeckVoiceEngine {
 
     this.lastHeard = fresh;
 
+    const resetOffsetAfterFinal = () => {
+      if (isFinal) {
+        if (isVoskPcm) {
+          // Vosk resets its utterance buffer on every final result — never keep a stale offset!
+          this._handledOffset = 0;
+          this._lastRawTranscript = "";
+        } else {
+          this._handledOffset = norm.length;
+        }
+      }
+    };
+
     if (this.state === "awake") {
-      const cleaned = this._stripWakePrefix(fresh, variants);
+      let cleaned = this._stripWakePrefix(fresh, variants);
+      if (cleaned === fresh && shortWakeName && fresh.startsWith(shortWakeName + " ")) {
+        cleaned = fresh.slice(shortWakeName.length).trim();
+      }
       if (cleaned !== fresh) {
         this._turnUsedWakeWord = true;
       }
@@ -1374,16 +1512,20 @@ class MacDeckVoiceEngine {
         const prefix = this._awakeFinalChunks.length ? (this._awakeFinalChunks.join(" ") + " ") : "";
         const combined = (prefix + cleaned).trim();
         const combinedAlts = normAlts
-          .map((a) => this._stripWakePrefix(a, variants))
+          .map((a) => {
+            let s = this._stripWakePrefix(a, variants);
+            if (s === a && shortWakeName && a.startsWith(shortWakeName + " ")) {
+              s = a.slice(shortWakeName.length).trim();
+            }
+            return s;
+          })
           .filter(Boolean)
           .map((a) => (prefix + a).trim());
         if (isFinal) {
           this._awakeFinalChunks.push(cleaned);
-          this._handledOffset = norm.length;
+          resetOffsetAfterFinal();
         }
         if (isOnlyFiller(combined)) {
-          // User said a filler like "please" / "can you" — keep waiting calmly for the real command
-          this._armAwakeTimeout(FOLLOWUP_WINDOW_MS);
           this.onChange();
           return;
         }
@@ -1395,63 +1537,70 @@ class MacDeckVoiceEngine {
 
     // Waiting for wake word: scan primary transcript AND all Vosk N-best alternatives
     const wakePool = [fresh, ...normAlts];
-    for (const cand of wakePool) {
+    const matchWakeIn = (cand) => {
       for (const v of variants) {
         const idx = cand.lastIndexOf(v);
         if (idx !== -1) {
-          const afterWake = cand.slice(idx + v.length).trim();
-          const altAfters = wakePool
-            .map((a) => {
-              for (const wv of variants) {
-                const i = a.lastIndexOf(wv);
-                if (i !== -1) return a.slice(i + wv.length).trim();
-              }
-              return "";
-            })
-            .filter((s) => s && s !== afterWake);
-
-          if (!afterWake) {
-            if (isFinal) {
-              // User finished saying just the wake phrase ("Hey Echo") — chime & wait calmly for command
-              this._handledOffset = norm.length;
-              this._enterAwake("", true);
-            } else if (!this._wakeHoldTimer) {
-              // Give a relaxed 1.05 s natural breath window in case the user is speaking a one-shot
-              // command ("Hey Echo ... please open Safari") so the wake chime never interrupts their mic
-              this._wakeHoldTimer = setTimeout(() => {
-                this._wakeHoldTimer = null;
-                if (this.state === "listening") {
-                  this._handledOffset = this._lastRawTranscript.length;
-                  this._enterAwake("", true);
-                }
-              }, 1050);
-            }
-            this.onChange();
-          } else {
-            if (this._wakeHoldTimer) {
-              clearTimeout(this._wakeHoldTimer);
-              this._wakeHoldTimer = null;
-            }
-            if (isOnlyFiller(afterWake)) {
-              // User said "Hey Echo please..." — enter awake silently without resetting mic!
-              this._handledOffset = isFinal ? norm.length : Math.max(0, norm.length - afterWake.length);
-              this._awakeFinalChunks = isFinal ? [afterWake] : [];
-              this._turnUsedWakeWord = true;
-              this.state = "awake";
-              this._armAwakeTimeout(15000);
-              this.onChange();
-              return;
-            }
-            // One-shot command right after wake word: skip wake chime so Echo mic isn't paused mid-sentence
-            this._handledOffset = isFinal ? norm.length : Math.max(0, norm.length - afterWake.length);
-            this._enterAwake(afterWake, false, altAfters);
-            if (isFinal) {
-              this._awakeFinalChunks = [afterWake];
-              this._scheduleCommandExecution(afterWake, true, altAfters);
-            }
-          }
-          return;
+          return cand.slice(idx + v.length).trim();
         }
+      }
+      if (shortWakeName && (cand === shortWakeName || cand.startsWith(shortWakeName + " "))) {
+        return cand.slice(shortWakeName.length).trim();
+      }
+      return null;
+    };
+
+    for (const cand of wakePool) {
+      const afterWake = matchWakeIn(cand);
+      if (afterWake !== null) {
+        const altAfters = wakePool
+          .map((a) => matchWakeIn(a))
+          .filter((s) => s && s !== afterWake);
+
+        if (!afterWake) {
+          if (isFinal) {
+            resetOffsetAfterFinal();
+            this._enterAwake("", true);
+          } else if (!this._wakeHoldTimer) {
+            this._wakeHoldTimer = setTimeout(() => {
+              this._wakeHoldTimer = null;
+              if (this.state === "listening") {
+                this._handledOffset = isVoskPcm ? 0 : this._lastRawTranscript.length;
+                this._enterAwake("", true);
+              }
+            }, 1050);
+          }
+          this.onChange();
+        } else {
+          if (this._wakeHoldTimer) {
+            clearTimeout(this._wakeHoldTimer);
+            this._wakeHoldTimer = null;
+          }
+          if (isOnlyFiller(afterWake)) {
+            if (isFinal) {
+              resetOffsetAfterFinal();
+            } else {
+              this._handledOffset = Math.max(0, norm.length - afterWake.length);
+            }
+            this._awakeFinalChunks = isFinal ? [afterWake] : [];
+            this._turnUsedWakeWord = true;
+            this.state = "awake";
+            this._armAwakeTimeout(FOLLOWUP_WINDOW_MS);
+            this.onChange();
+            return;
+          }
+          if (isFinal) {
+            resetOffsetAfterFinal();
+          } else {
+            this._handledOffset = Math.max(0, norm.length - afterWake.length);
+          }
+          this._enterAwake(afterWake, false, altAfters);
+          if (isFinal) {
+            this._awakeFinalChunks = [afterWake];
+            this._scheduleCommandExecution(afterWake, true, altAfters);
+          }
+        }
+        return;
       }
     }
     // Emit live heard text to Studio UI even while waiting for wake word
@@ -1590,6 +1739,197 @@ class MacDeckVoiceEngine {
     return bestPage;
   }
 
+  async _resolveGeoLocation(cityQuery) {
+    if (cityQuery) {
+      try {
+        const url = "https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=" + encodeURIComponent(cityQuery);
+        const resp = await fetch(url, { signal: AbortSignal.timeout(4000) });
+        if (resp.ok) {
+          const data = await resp.json();
+          const hit = Array.isArray(data && data.results) ? data.results[0] : null;
+          if (hit && Number.isFinite(hit.latitude) && Number.isFinite(hit.longitude)) {
+            return { city: hit.name || cityQuery, lat: hit.latitude, lon: hit.longitude };
+          }
+        }
+      } catch (_e) { /* fallback below */ }
+      return null;
+    }
+
+    if (this._cachedGeo && (Date.now() - this._cachedGeo.fetchedAt) < 3600000) {
+      return this._cachedGeo;
+    }
+    const geoUrls = ["https://ipwho.is/", "https://ipapi.co/json/"];
+    for (const u of geoUrls) {
+      try {
+        const resp = await fetch(u, { signal: AbortSignal.timeout(3000) });
+        if (!resp.ok) continue;
+        const d = await resp.json();
+        const lat = Number(d && d.latitude);
+        const lon = Number(d && d.longitude);
+        const city = String((d && d.city) || "").trim();
+        if (Number.isFinite(lat) && Number.isFinite(lon) && city) {
+          this._cachedGeo = { city, lat, lon, fetchedAt: Date.now() };
+          return this._cachedGeo;
+        }
+      } catch (_e) { /* try next */ }
+    }
+    return { city: "London", lat: 51.5072, lon: -0.1276 };
+  }
+
+  async _fetchWeatherReply(cityQuery) {
+    const loc = await this._resolveGeoLocation(cityQuery);
+    if (!loc) {
+      return `Sorry, I couldn't find weather data for ${cityQuery}.`;
+    }
+    try {
+      const url =
+        `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(loc.lat)}&longitude=${encodeURIComponent(loc.lon)}` +
+        "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m" +
+        "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1";
+      const resp = await fetch(url, { signal: AbortSignal.timeout(4500) });
+      if (!resp.ok) return "Sorry, I couldn't reach the weather service right now.";
+      const data = await resp.json();
+      const cur = data && data.current;
+      const daily = data && data.daily;
+      if (!cur) return "Sorry, weather details aren't available right now.";
+      const temp = Math.round(Number(cur.temperature_2m));
+      const desc = WMO_WEATHER_DESC[Number(cur.weather_code)] || "mixed conditions";
+      const hi = daily && Array.isArray(daily.temperature_2m_max) ? Math.round(Number(daily.temperature_2m_max[0])) : null;
+      const lo = daily && Array.isArray(daily.temperature_2m_min) ? Math.round(Number(daily.temperature_2m_min[0])) : null;
+      const rain = daily && Array.isArray(daily.precipitation_probability_max) ? Math.round(Number(daily.precipitation_probability_max[0])) : null;
+      let out = `In ${loc.city} it's currently ${temp} degrees with ${desc}.`;
+      if (hi !== null && lo !== null) {
+        out += ` Today's high is ${hi} and the low is ${lo}`;
+        if (rain !== null && rain >= 15) {
+          out += `, with a ${rain} percent chance of rain.`;
+        } else {
+          out += ".";
+        }
+      }
+      return out;
+    } catch (_e) {
+      return "Sorry, I couldn't fetch the weather right now.";
+    }
+  }
+
+  async _fetchNewsReply(topicRaw) {
+    const t = String(topicRaw || "").toLowerCase();
+    let feedPath = "uk";
+    let label = "UK";
+    if (/\b(tech|technology)\b/.test(t)) {
+      feedPath = "technology";
+      label = "tech";
+    } else if (/\b(world|global|international)\b/.test(t)) {
+      feedPath = "world";
+      label = "world";
+    } else if (/\b(business|finance|economy)\b/.test(t)) {
+      feedPath = "business";
+      label = "business";
+    } else if (/\b(sport|sports|football)\b/.test(t)) {
+      feedPath = "sport";
+      label = "sport";
+    }
+    const url = feedPath === "sport"
+      ? "https://feeds.bbci.co.uk/sport/rss.xml"
+      : `https://feeds.bbci.co.uk/news/${feedPath}/rss.xml`;
+    try {
+      const resp = await fetch(url, { signal: AbortSignal.timeout(4500) });
+      if (!resp.ok) return "Sorry, I couldn't fetch the news headlines right now.";
+      const xml = await resp.text();
+      const items = xml.split(/<item>/i).slice(1);
+      const titles = [];
+      for (const item of items) {
+        const m = /<title>([\s\S]*?)<\/title>/i.exec(item);
+        if (!m) continue;
+        const clean = decodeXmlEntities(m[1]);
+        if (clean && !/^bbc\s+news$/i.test(clean) && !titles.includes(clean)) {
+          titles.push(clean);
+          if (titles.length >= 3) break;
+        }
+      }
+      if (!titles.length) return "Sorry, I couldn't read any headlines right now.";
+      return `Here are the latest BBC ${label} headlines. First: ${titles[0]}.` +
+        (titles[1] ? ` Second: ${titles[1]}.` : "") +
+        (titles[2] ? ` And third: ${titles[2]}.` : "");
+    } catch (_e) {
+      return "Sorry, I couldn't reach BBC News right now.";
+    }
+  }
+
+  async _fetchWikipediaSummary(query) {
+    const cleanQ = String(query || "").trim();
+    if (!cleanQ || cleanQ.length < 2) return null;
+    try {
+      const searchUrl =
+        "https://en.wikipedia.org/w/api.php?action=opensearch&limit=1&namespace=0&format=json&search=" +
+        encodeURIComponent(cleanQ);
+      const sResp = await fetch(searchUrl, {
+        headers: { "User-Agent": "MacDeckStudio/1.6.5" },
+        signal: AbortSignal.timeout(3500)
+      });
+      if (!sResp.ok) return null;
+      const sData = await sResp.json();
+      const title = Array.isArray(sData) && Array.isArray(sData[1]) ? sData[1][0] : null;
+      if (!title) return null;
+      const sumUrl = "https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(title.replace(/\s+/g, "_"));
+      const rResp = await fetch(sumUrl, {
+        headers: { "User-Agent": "MacDeckStudio/1.6.5" },
+        signal: AbortSignal.timeout(3500)
+      });
+      if (!rResp.ok) return null;
+      const rData = await rResp.json();
+      const extract = String((rData && rData.extract) || "").replace(/\s+/g, " ").trim();
+      if (!extract) return null;
+      const sentences = extract.match(/[^.!?]+[.!?]+/g) || [extract];
+      return sentences.slice(0, 2).join(" ").trim().slice(0, 240);
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  _tryQuickMath(cmd) {
+    const clean = String(cmd || "").replace(/^(what is|whats|calculate|compute|how much is)\s+/, "").trim();
+    const pct = /^(\d+(?:\.\d+)?)\s*(?:percent|%)\s+of\s+(\d+(?:\.\d+)?)$/.exec(clean);
+    if (pct) {
+      const a = Number(pct[1]);
+      const b = Number(pct[2]);
+      const res = Number(((a / 100) * b).toFixed(4));
+      return `${a} percent of ${b} is ${res}.`;
+    }
+    const bin = /^(\d+(?:\.\d+)?)\s+(plus|add|minus|subtract|times|multiplied by|x|divided by|over)\s+(\d+(?:\.\d+)?)$/.exec(clean);
+    if (bin) {
+      const a = Number(bin[1]);
+      const op = bin[2];
+      const b = Number(bin[3]);
+      let res;
+      if (op === "plus" || op === "add") res = a + b;
+      else if (op === "minus" || op === "subtract") res = a - b;
+      else if (op === "times" || op === "multiplied by" || op === "x") res = a * b;
+      else if (op === "divided by" || op === "over") {
+        if (b === 0) return "You can't divide by zero.";
+        res = a / b;
+      }
+      if (Number.isFinite(res)) {
+        const rounded = Number.isInteger(res) ? res : Number(res.toFixed(3));
+        return `${a} ${op} ${b} is ${rounded}.`;
+      }
+    }
+    return null;
+  }
+
+  _setVoiceTimer(seconds, label) {
+    const secs = Math.max(1, Math.min(86400, Math.round(seconds)));
+    const id = crypto.randomBytes(4).toString("hex");
+    const endsAt = Date.now() + secs * 1000;
+    const handle = setTimeout(() => {
+      this._activeTimers = this._activeTimers.filter((t) => t.id !== id);
+      this._playWakeChime();
+      const msg = label ? `Reminder: ${label}.` : "Your timer is up!";
+      this.speak(msg, true, false).catch(() => {});
+    }, secs * 1000);
+    this._activeTimers.push({ id, label: label || "", endsAt, handle });
+  }
+
   async _askLocalOllama(userText) {
     if (!this.settings.ollamaChatEnabled) return null;
     try {
@@ -1690,10 +2030,80 @@ class MacDeckVoiceEngine {
 
     if (/^(what can you do|who are you|help|help me)$/.test(cmd)) {
       return {
-        reply: "I can open your apps, websites, and deck pages, control volume or music, search Google, or dictate text. What would you like?",
+        reply: "I can check the weather, read BBC news, answer quick facts, set timers, do math, and open your apps, websites, or deck pages. What would you like?",
         actionSummary: "Help",
         keepAwake: true
       };
+    }
+
+    if (/\b(weather|forecast|temperature|going to rain|raining outside|how cold is it|how warm is it|how hot is it)\b/.test(cmd)) {
+      const cityMatch = /\b(?:in|for|at)\s+([a-z][a-z\s]{1,32})$/i.exec(
+        cmd.replace(/\b(today|tomorrow|outside|right now|like|please)\b/gi, "").trim()
+      );
+      const city = cityMatch ? cityMatch[1].trim() : "";
+      const weatherReply = await this._fetchWeatherReply(city);
+      return {
+        reply: weatherReply,
+        actionSummary: city ? `Weather (${city})` : "Local Weather",
+        keepAwake: null
+      };
+    }
+
+    if (/\b(news|headlines|bbc news|tech news|world news|business news|sports? news)\b/.test(cmd) &&
+        !/^(open|launch)\s+/.test(cmd)) {
+      const newsReply = await this._fetchNewsReply(cmd);
+      return {
+        reply: newsReply,
+        actionSummary: "BBC News Headlines",
+        keepAwake: null
+      };
+    }
+
+    if (/^(cancel|stop|clear)\s+(the\s+|my\s+|all\s+)?timers?$/.test(cmd)) {
+      const n = this._activeTimers.length;
+      for (const t of this._activeTimers) clearTimeout(t.handle);
+      this._activeTimers = [];
+      return {
+        reply: n > 0 ? `Cancelled ${n === 1 ? "your timer" : n + " timers"}.` : "You don't have any active timers.",
+        actionSummary: "Cancelled timers",
+        keepAwake: null
+      };
+    }
+
+    if (/(how long left|time left on|check (my |the )?timer)/.test(cmd)) {
+      if (!this._activeTimers.length) {
+        return { reply: "You don't have any active timers.", actionSummary: "No active timer", keepAwake: null };
+      }
+      const next = this._activeTimers[0];
+      const remSec = Math.max(1, Math.round((next.endsAt - Date.now()) / 1000));
+      const mins = Math.floor(remSec / 60);
+      const secs = remSec % 60;
+      const parts = [];
+      if (mins > 0) parts.push(`${mins} minute${mins === 1 ? "" : "s"}`);
+      if (secs > 0) parts.push(`${secs} second${secs === 1 ? "" : "s"}`);
+      return { reply: `You have ${parts.join(" and ")} left.`, actionSummary: "Timer status", keepAwake: null };
+    }
+
+    const timerMatch = /(?:set (?:a )?timer for|timer for|set a|remind me in)\s+(\d+)\s+(second|seconds|minute|minutes|hour|hours)(?:\s+(?:timer|to\s+(.+)))?$/.exec(cmd);
+    if (timerMatch) {
+      const amount = Number.parseInt(timerMatch[1], 10);
+      const unit = timerMatch[2];
+      const label = (timerMatch[3] || "").trim();
+      const mult = unit.startsWith("hour") ? 3600 : (unit.startsWith("min") ? 60 : 1);
+      if (amount > 0) {
+        this._setVoiceTimer(amount * mult, label);
+        const desc = `${amount} ${unit}`;
+        return {
+          reply: label ? `Okay, I'll remind you to ${label} in ${desc}.` : `Timer set for ${desc}.`,
+          actionSummary: `Timer (${desc})`,
+          keepAwake: null
+        };
+      }
+    }
+
+    const mathReply = this._tryQuickMath(cmd);
+    if (mathReply) {
+      return { reply: mathReply, actionSummary: "Quick Math", keepAwake: null };
     }
 
     if (/^(hello|hi|hey|are you there|good morning|good afternoon|good evening)$/.test(cmd)) {
@@ -1853,6 +2263,14 @@ class MacDeckVoiceEngine {
       if (site) {
         execFile("/usr/bin/open", [site.url], () => {});
         return { reply: `Opening ${site.label}.`, actionSummary: "Opened " + site.label, keepAwake: null };
+      }
+    }
+
+    const wikiMatch = /^(?:who is|who was|what is|what are|tell me about)\s+(?:a\s+|an\s+|the\s+)?(.+)$/.exec(cmd);
+    if (wikiMatch && wikiMatch[1].trim().length >= 2) {
+      const summary = await this._fetchWikipediaSummary(wikiMatch[1].trim());
+      if (summary) {
+        return { reply: summary, actionSummary: "Fact: " + wikiMatch[1].trim(), keepAwake: null };
       }
     }
 
