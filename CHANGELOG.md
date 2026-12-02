@@ -5,6 +5,15 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.6.6] — 2026-12-02
+
+### Fixed & Improved
+- **Visible Retina macOS Menu Bar Icon & Quick Mic Dropdown (`main.js`, `assets/tray*.png`):**
+  - Replaced the SVG data-URL tray icon (which Electron's `nativeImage` rendered empty on macOS) with crisp native Retina `@2x` PNG template icons (`trayTemplate.png` + `trayPausedTemplate.png`) so the **Mac Deck Studio** icon always appears clearly in the top-right macOS menu bar and automatically switches to a slashed microphone icon (`mic.slash.fill`) when paused.
+  - Promoted **Pause Microphone / Resume Microphone**, **Listen Now (Push to Talk)**, and a **Conversation Style** submenu (`Natural Follow-Up`, `Always-On`, `Wake Word Only`) right to the top of the macOS menu bar dropdown for instant one-click control from any desktop Space or app.
+
+---
+
 ## [1.6.5] — 2026-12-02
 
 ### Added

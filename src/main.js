@@ -35,19 +35,18 @@ function getResourcePath(filename) {
   return path.join(__dirname, "..", "assets", filename);
 }
 
-function createTrayIcon() {
-  // Crisp monochrome 18x18 template icon for macOS menu bar
-  const svg =
-    '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18">' +
-    '<rect x="1" y="3" width="4.4" height="5.2" rx="1.1" fill="#000"/>' +
-    '<rect x="6.8" y="3" width="4.4" height="5.2" rx="1.1" fill="#000"/>' +
-    '<rect x="12.6" y="3" width="4.4" height="5.2" rx="1.1" fill="#000"/>' +
-    '<rect x="1" y="9.8" width="4.4" height="5.2" rx="1.1" fill="#000"/>' +
-    '<rect x="6.8" y="9.8" width="4.4" height="5.2" rx="1.1" fill="#000"/>' +
-    '<rect x="12.6" y="9.8" width="4.4" height="5.2" rx="1.1" fill="#000"/>' +
-    "</svg>";
-  const img = nativeImage.createFromDataURL("data:image/svg+xml;base64," + Buffer.from(svg).toString("base64"));
-  img.setTemplateImage(true);
+let trayIconActive = null;
+let trayIconPaused = null;
+let trayShowingPaused = null;
+
+function createTrayIcon(paused = false) {
+  const filename = paused ? "trayPausedTemplate.png" : "trayTemplate.png";
+  const imgPath = getResourcePath(filename);
+  const img = nativeImage.createFromPath(imgPath);
+  if (!img.isEmpty()) {
+    img.setTemplateImage(true);
+    return img;
+  }
   return img;
 }
 
@@ -64,33 +63,32 @@ function updateTrayMenu() {
   const loginEnabled = Boolean(app.getLoginItemSettings().openAtLogin);
   const voiceStatus = voiceEngine ? voiceEngine.getStatus() : null;
   const voiceWake = voiceStatus ? voiceStatus.wakePhrase.split(",")[0].trim() : "Hey Echo";
+  const voiceEnabled = Boolean(voiceStatus && voiceStatus.enabled);
+  const voicePaused = Boolean(voiceStatus && (voiceStatus.paused || voiceStatus.state === "paused"));
+  const convMode = (voiceStatus && voiceStatus.conversationMode) || "followup";
+
+  // Swap menu bar icon dynamically so mic-paused state is instantly visible in the macOS top bar
+  if (trayShowingPaused !== voicePaused) {
+    if (!trayIconActive) trayIconActive = createTrayIcon(false);
+    if (!trayIconPaused) trayIconPaused = createTrayIcon(true);
+    const nextIcon = voicePaused ? trayIconPaused : trayIconActive;
+    if (nextIcon && !nextIcon.isEmpty()) {
+      tray.setImage(nextIcon);
+    }
+    trayShowingPaused = voicePaused;
+  }
+
+  const micStatusLabel = !voiceEnabled
+    ? "Voice Assistant: Off"
+    : (voicePaused ? "Microphone: Paused" : (convMode === "always" ? "Microphone: Always-On" : `Microphone: Listening ("${voiceWake}")`));
 
   const menu = Menu.buildFromTemplate([
     { label: statusLabel, enabled: false },
+    { label: micStatusLabel, enabled: false },
     { type: "separator" },
     {
-      label: "Open Mac Deck Studio",
-      click: () => showMainWindow()
-    },
-    {
-      label: "Show All Pages Menu on Echo",
-      enabled: connected,
-      click: () => bridge.broadcastDeckUpdate(PAGES_MENU_ID)
-    },
-    { type: "separator" },
-    {
-      label: `Voice Assistant ("${voiceWake}")`,
-      type: "checkbox",
-      checked: Boolean(voiceStatus && voiceStatus.enabled),
-      click: (item) => {
-        if (voiceEngine) {
-          voiceEngine.saveSettings({ enabled: item.checked });
-        }
-      }
-    },
-    {
-      label: voiceStatus && voiceStatus.paused ? "Resume Voice Mic" : "Pause Voice Mic",
-      enabled: Boolean(voiceStatus && voiceStatus.enabled),
+      label: voicePaused ? "Resume Microphone" : "Pause Microphone",
+      enabled: voiceEnabled,
       click: () => {
         if (voiceEngine) voiceEngine.togglePause();
       }
@@ -100,6 +98,50 @@ function updateTrayMenu() {
       click: () => {
         if (voiceEngine) voiceEngine.triggerPushToTalk();
       }
+    },
+    {
+      label: "Conversation Style",
+      enabled: voiceEnabled,
+      submenu: [
+        {
+          label: "Natural Follow-Up (15s after reply)",
+          type: "radio",
+          checked: convMode === "followup",
+          click: () => voiceEngine && voiceEngine.saveSettings({ conversationMode: "followup" })
+        },
+        {
+          label: "Always-On (No Wake Word)",
+          type: "radio",
+          checked: convMode === "always",
+          click: () => voiceEngine && voiceEngine.saveSettings({ conversationMode: "always" })
+        },
+        {
+          label: "Wake Word Before Every Command",
+          type: "radio",
+          checked: convMode === "wake_only",
+          click: () => voiceEngine && voiceEngine.saveSettings({ conversationMode: "wake_only" })
+        }
+      ]
+    },
+    {
+      label: `Voice Assistant Enabled ("${voiceWake}")`,
+      type: "checkbox",
+      checked: voiceEnabled,
+      click: (item) => {
+        if (voiceEngine) {
+          voiceEngine.saveSettings({ enabled: item.checked });
+        }
+      }
+    },
+    { type: "separator" },
+    {
+      label: "Open Mac Deck Studio",
+      click: () => showMainWindow()
+    },
+    {
+      label: "Show All Pages Menu on Echo",
+      enabled: connected,
+      click: () => bridge.broadcastDeckUpdate(PAGES_MENU_ID)
     },
     { type: "separator" },
     {
@@ -136,7 +178,7 @@ function updateTrayMenu() {
     }
   ]);
   tray.setContextMenu(menu);
-  tray.setToolTip(`Mac Deck Studio — ${statusLabel}`);
+  tray.setToolTip(`Mac Deck Studio — ${statusLabel} · ${micStatusLabel}`);
 }
 
 function pushVoiceStatusToRenderer() {
