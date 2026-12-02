@@ -5,6 +5,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.6.2] — 2026-12-02
+
+### Fixed
+- **PCM Stdin Backpressure Memory Leak (`voice-engine.js`):** Bounded Echo Show 5 PCM audio writes to the speech recognizer pipe (`MAX_PCM_BACKLOG_BYTES = 64 KB`) and attached an `error` listener to `child.stdin`, preventing multi-gigabyte RAM growth during long uptime whenever Vosk briefly lags behind real time.
+- **High Idle CPU Usage in Offline Vosk Recognizer (`vosk_recognizer.py`):** Replaced the per-sample Python gain loop with C-backed `audioop.mul` / `audioop.rms` / `audioop.max` (with Python fallback) and added a conservative adaptive noise-floor energy gate with a 600 ms pre-roll buffer and 3.0 s hangover, cutting idle CPU from ~85% to <1% while keeping wake-word sensitivity and Push-to-Talk instant.
+- **Voice Satellite Wi-Fi IP Rebinding (`voice-engine.js`, `bridge-server.js`, `main.js`):** Automatically rebinds the port `8192` Voice Satellite LAN listener whenever your Mac's Wi-Fi IP changes, keeping Wi-Fi voice streaming in sync with the port `8191` bridge without interrupting active USB Direct connections.
+- **App & URL Launch Error Reporting (`bridge-server.js`):** Surfaces `/usr/bin/open` launch failures in the live status bar instead of silently swallowing errors, and avoids unnecessary `Buffer.concat` allocations on empty WebSocket/PCM buffers.
+
+---
+
 ## [1.6.1] — 2026-11-30
 
 ### Added

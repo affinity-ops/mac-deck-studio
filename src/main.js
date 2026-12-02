@@ -442,6 +442,11 @@ if (!gotSingleInstanceLock) {
       onChange: () => pushStatusToRenderer(),
       onVoiceTrigger: () => {
         if (voiceEngine) voiceEngine.triggerPushToTalk();
+      },
+      onNetworkChange: (host) => {
+        if (voiceEngine) {
+          voiceEngine.rebindLanServer(host).catch(() => {});
+        }
       }
     });
 

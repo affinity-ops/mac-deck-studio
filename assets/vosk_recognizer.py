@@ -3,25 +3,75 @@
 Real-time 16 kHz PCM streaming speech recognizer using Vosk (100% offline, zero macOS TCC crashes).
 Reads 5-byte framed messages on stdin:
   type 1: raw 16kHz 16-bit LE mono PCM audio
-  type 2: ASCII control command (PAUSE / RESUME / ROTATE / QUIT)
+  type 2: ASCII control command (PAUSE / RESUME / ROTATE / WAKE / QUIT)
 Emits newline-delimited JSON on stdout matching mac-deck-voice protocol.
 """
 import array
+from collections import deque
 import json
+import math
 import os
 import struct
 import sys
+import warnings
 
 os.environ.setdefault("VOSK_LOG_LEVEL", "-1")
+
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore", DeprecationWarning)
+    try:
+        import audioop
+    except ImportError:
+        audioop = None
 
 from vosk import KaldiRecognizer, Model, SetLogLevel
 
 SetLogLevel(-1)
 
+# Echo Show 5 streams 3200-byte (100 ms) 16 kHz 16-bit mono PCM chunks.
+# Keep 600 ms of pre-roll so wake words are never clipped when waking from idle,
+# and hold decoding active for 3.0 s after speech ends so Vosk finalizes cleanly.
+PRE_ROLL_CHUNKS = 6
+HANGOVER_CHUNKS = 30
+WAKE_FORCE_CHUNKS = 80
+MIC_GAIN = 1.5
 
-def boost_pcm16(raw_bytes, gain=4.0):
+
+def measure_pcm16(raw_bytes):
+    """Return (rms, peak) for 16-bit signed LE mono PCM."""
+    even_len = len(raw_bytes) - (len(raw_bytes) % 2)
+    if even_len <= 0:
+        return 0.0, 0
+    buf = raw_bytes[:even_len]
+    if audioop is not None:
+        return float(audioop.rms(buf, 2)), int(audioop.max(buf, 2))
     samples = array.array("h")
-    samples.frombytes(raw_bytes[: len(raw_bytes) - (len(raw_bytes) % 2)])
+    samples.frombytes(buf)
+    if sys.byteorder != "little":
+        samples.byteswap()
+    acc = 0
+    peak = 0
+    for s in samples:
+        a = -s if s < 0 else s
+        if a > peak:
+            peak = a
+        acc += s * s
+    rms = math.sqrt(acc / len(samples)) if samples else 0.0
+    return rms, peak
+
+
+def boost_pcm16(raw_bytes, gain=MIC_GAIN):
+    """Apply soft-clipped gain to 16-bit signed LE mono PCM (C-accelerated when audioop is available)."""
+    even_len = len(raw_bytes) - (len(raw_bytes) % 2)
+    if even_len <= 0:
+        return b""
+    buf = raw_bytes[:even_len]
+    if gain == 1.0:
+        return buf
+    if audioop is not None:
+        return audioop.mul(buf, 2, gain)
+    samples = array.array("h")
+    samples.frombytes(buf)
     if sys.byteorder != "little":
         samples.byteswap()
     for i in range(len(samples)):
@@ -51,6 +101,21 @@ def read_exact(stream, n):
     return bytes(buf)
 
 
+def feed_vosk(rec, pcm_bytes, last_partial):
+    if rec.AcceptWaveform(pcm_bytes):
+        res = json.loads(rec.Result())
+        txt = (res.get("text") or "").strip()
+        if txt:
+            emit({"type": "final", "text": txt})
+        return ""
+    part = json.loads(rec.PartialResult())
+    ptxt = (part.get("partial") or "").strip()
+    if ptxt and ptxt != last_partial:
+        emit({"type": "partial", "text": ptxt})
+        return ptxt
+    return last_partial
+
+
 def main():
     if len(sys.argv) < 2 or not os.path.isdir(sys.argv[1]):
         emit({"type": "error", "code": "no_model", "message": "Vosk speech model directory not found."})
@@ -60,6 +125,13 @@ def main():
     rec = KaldiRecognizer(model, 16000)
     paused = False
     last_partial = ""
+
+    # Lightweight energy VAD state to avoid running Kaldi 24/7 on ambient room silence.
+    pre_roll = deque(maxlen=PRE_ROLL_CHUNKS)
+    noise_floor = 100.0
+    active_chunks = 0
+    force_active_chunks = 0
+    was_active = False
 
     emit({"type": "status", "state": "listening", "mode": "pcm", "locale": "en", "onDevice": True})
 
@@ -82,31 +154,67 @@ def main():
                 paused = True
                 rec.Reset()
                 last_partial = ""
+                pre_roll.clear()
+                active_chunks = 0
+                force_active_chunks = 0
+                was_active = False
                 emit({"type": "status", "state": "paused"})
             elif cmd == "RESUME":
                 paused = False
                 rec.Reset()
                 last_partial = ""
+                pre_roll.clear()
+                active_chunks = 0
+                was_active = False
                 emit({"type": "status", "state": "listening", "mode": "pcm", "locale": "en", "onDevice": True})
-            elif cmd == "ROTATE":
+            elif cmd == "ROTATE" or cmd == "WAKE":
                 rec.Reset()
                 last_partial = ""
+                pre_roll.clear()
+                # Keep recognizer fully active for 8 s after wake / push-to-talk
+                force_active_chunks = WAKE_FORCE_CHUNKS
+                active_chunks = max(active_chunks, HANGOVER_CHUNKS)
+                was_active = True
             elif cmd == "QUIT":
                 break
         elif msg_type == 1 and not paused:
-            boosted = boost_pcm16(payload, 1.5)
-            if rec.AcceptWaveform(boosted):
-                res = json.loads(rec.Result())
-                txt = (res.get("text") or "").strip()
-                last_partial = ""
-                if txt:
-                    emit({"type": "final", "text": txt})
+            rms, peak = measure_pcm16(payload)
+            rms_thresh = max(140.0, noise_floor * 2.2)
+            peak_thresh = max(550.0, noise_floor * 5.0)
+            is_speech = (rms >= rms_thresh) or (peak >= peak_thresh)
+
+            if force_active_chunks > 0:
+                force_active_chunks -= 1
+
+            if is_speech:
+                active_chunks = HANGOVER_CHUNKS
             else:
-                part = json.loads(rec.PartialResult())
-                ptxt = (part.get("partial") or "").strip()
-                if ptxt and ptxt != last_partial:
-                    last_partial = ptxt
-                    emit({"type": "partial", "text": ptxt})
+                # Slowly track ambient room noise floor while quiet
+                if rms > 0.0:
+                    noise_floor = max(30.0, min(450.0, noise_floor * 0.96 + rms * 0.04))
+                if active_chunks > 0:
+                    active_chunks -= 1
+
+            if active_chunks > 0 or force_active_chunks > 0:
+                boosted = boost_pcm16(payload, MIC_GAIN)
+                if not was_active:
+                    # Flush pre-roll chunks so the opening syllable ("Hey...") is never clipped
+                    for prev in pre_roll:
+                        last_partial = feed_vosk(rec, prev, last_partial)
+                    pre_roll.clear()
+                    was_active = True
+                last_partial = feed_vosk(rec, boosted, last_partial)
+            else:
+                if was_active:
+                    # Speech ended and hangover elapsed: flush any remaining result and idle cleanly
+                    final_res = json.loads(rec.FinalResult())
+                    final_txt = (final_res.get("text") or "").strip()
+                    if final_txt:
+                        emit({"type": "final", "text": final_txt})
+                    rec.Reset()
+                    last_partial = ""
+                    was_active = False
+                pre_roll.append(boost_pcm16(payload, MIC_GAIN))
 
 
 if __name__ == "__main__":

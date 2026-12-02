@@ -794,6 +794,7 @@ class MacroDeckBridgeServer {
     this.defaultConfigPath = options.defaultConfigPath;
     this.onChange = options.onChange || (() => {});
     this.onVoiceTrigger = options.onVoiceTrigger || (() => {});
+    this.onNetworkChange = options.onNetworkChange || (() => {});
 
     fs.mkdirSync(this.dataDir, { recursive: true });
     this.customIconsDir = path.join(this.dataDir, "custom_icons");
@@ -1608,8 +1609,14 @@ class MacroDeckBridgeServer {
     if (action.type === "open_app") {
       const resolved = resolveAppPath(action.app);
       if (!resolved) return { nextPage: currentPage, warning: null };
-      this.lastEvent = `Opened ${path.basename(resolved, ".app")}`;
-      execFile("/usr/bin/open", ["-a", resolved], () => {});
+      const appTitle = path.basename(resolved, ".app");
+      this.lastEvent = `Opened ${appTitle}`;
+      execFile("/usr/bin/open", ["-a", resolved], (err) => {
+        if (err) {
+          this.lastEvent = `Failed to open ${appTitle}`;
+          this.onChange();
+        }
+      });
       this.onChange();
       return { nextPage: currentPage, warning: null };
     }
@@ -1617,8 +1624,14 @@ class MacroDeckBridgeServer {
     if (action.type === "open_url") {
       const safeUrl = validateHttpUrl(action.url);
       if (!safeUrl) return { nextPage: currentPage, warning: null };
-      this.lastEvent = `Opened ${new URL(safeUrl).hostname}`;
-      execFile("/usr/bin/open", [safeUrl], () => {});
+      const host = new URL(safeUrl).hostname;
+      this.lastEvent = `Opened ${host}`;
+      execFile("/usr/bin/open", [safeUrl], (err) => {
+        if (err) {
+          this.lastEvent = `Failed to open ${host}`;
+          this.onChange();
+        }
+      });
       this.onChange();
       return { nextPage: currentPage, warning: null };
     }
@@ -1912,7 +1925,7 @@ class MacroDeckBridgeServer {
     };
 
     socket.on("data", (chunk) => {
-      buffer = Buffer.concat([buffer, chunk]);
+      buffer = buffer.length === 0 ? chunk : Buffer.concat([buffer, chunk]);
       processFrames();
     });
 
@@ -2040,6 +2053,7 @@ class MacroDeckBridgeServer {
     this._rebindInFlight = true;
     try {
       await this._bindLanServer(latestIp);
+      this.onNetworkChange(latestIp);
       this.lastEvent = latestIp === "127.0.0.1"
         ? "Wi-Fi offline (USB mode active on 127.0.0.1)"
         : `Network changed -> ${latestIp}:${this.settings.port}`;

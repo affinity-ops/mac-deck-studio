@@ -13,6 +13,7 @@ const MSG_CTRL = 0x02;
 const MSG_HELLO = 0x03;
 const MSG_PLAY_AUDIO = 0x10;
 const MSG_PLAY_CHIME = 0x11;
+const MAX_PCM_BACKLOG_BYTES = 65536; // ~2 s of 16 kHz PCM; drop stale frames instead of leaking RAM
 
 const PIPER_VOICE_LABELS = {
   "en_GB-cori-high": "Cori — British Neural HD (Female)",
@@ -432,14 +433,24 @@ class MacDeckVoiceEngine {
     this.satLoopbackServer = lo;
 
     const lanHost = this.bridge && this.bridge.boundHost;
-    if (lanHost && lanHost !== "127.0.0.1" && lanHost !== "0.0.0.0") {
-      const lan = makeServer();
-      await new Promise((resolve) => {
-        lan.once("error", () => resolve());
-        lan.listen(port, lanHost, () => resolve());
-      });
-      this.satLanServer = lan;
+    await this.rebindLanServer(lanHost);
+  }
+
+  async rebindLanServer(lanHost) {
+    if (this.satLanServer) {
+      await new Promise((resolve) => this.satLanServer.close(() => resolve()));
+      this.satLanServer = null;
     }
+    if (!lanHost || lanHost === "127.0.0.1" || lanHost === "0.0.0.0") {
+      return;
+    }
+    const port = this._getVoicePort();
+    const lan = net.createServer((socket) => this._handleSatelliteSocket(socket));
+    await new Promise((resolve) => {
+      lan.once("error", () => resolve());
+      lan.listen(port, lanHost, () => resolve());
+    });
+    this.satLanServer = lan;
   }
 
   async stopSatelliteServer() {
@@ -492,7 +503,7 @@ class MacDeckVoiceEngine {
 
     let buf = Buffer.alloc(0);
     socket.on("data", (chunk) => {
-      buf = Buffer.concat([buf, chunk]);
+      buf = buf.length === 0 ? chunk : Buffer.concat([buf, chunk]);
       while (buf.length >= 5) {
         const msgType = buf[0];
         const len = buf.readUInt32BE(1);
@@ -508,7 +519,15 @@ class MacDeckVoiceEngine {
           sat.name = payload.toString("utf8").replace(/[\x00-\x1f\x7f]/g, "").slice(0, 64) || "Echo Show 5";
           this.onChange();
         } else if (msgType === MSG_PCM) {
-          if (this.proc && this.procMode === "pcm" && !this._speaking && this.proc.stdin && !this.proc.stdin.destroyed) {
+          if (
+            this.proc &&
+            this.procMode === "pcm" &&
+            !this._speaking &&
+            this.proc.stdin &&
+            !this.proc.stdin.destroyed &&
+            !this.proc.stdin.writableEnded &&
+            this.proc.stdin.writableLength < MAX_PCM_BACKLOG_BYTES
+          ) {
             try {
               this.proc.stdin.write(buildFrame(MSG_PCM, payload));
             } catch (_e) {
@@ -626,6 +645,9 @@ class MacDeckVoiceEngine {
       ? spawn(this.piperPythonPath, [this.voskScriptPath, voskModel], { stdio: ["pipe", "pipe", "pipe"] })
       : spawn(this.helperPath, [this.settings.locale, mode], { stdio: ["pipe", "pipe", "pipe"] });
     this.proc = child;
+    if (child.stdin) {
+      child.stdin.on("error", () => {});
+    }
 
     let stdoutBuf = "";
     child.stdout.on("data", (chunk) => {
