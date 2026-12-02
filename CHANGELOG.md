@@ -5,6 +5,18 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.7.1] — 2026-12-02
+
+### Added
+- **Live Internet Research Access for Local Ollama & All AI Brains (`voice-engine.js`, Voice Modal UI):**
+  - Enabled by default whenever an AI Chat Brain is active (`Give AI Brain live internet research access`), fetching real-time context from **Google News RSS**, **Wikipedia Search & Summaries**, and **DuckDuckGo Instant Answers** (zero API keys required!) and injecting those live facts directly into your local Ollama (or Gemini/Groq/OpenAI) prompt.
+  - Say *"research ..."*, *"look up ..."*, or ask any current-events/technical/general question — then say **"open the source"** / **"open that link"** anytime to launch the top research source directly in your browser.
+
+### Fixed
+- **Local Ollama Open-Domain Prompt & Custom Wake Name (`voice-engine.js`):** Stopped local models from claiming they can only control Mac Deck Studio, automatically adopts your custom wake name (e.g. *Alba* / *Echo*) in the AI persona, and added UK phonetic wake variants for *"Alba"*.
+
+---
+
 ## [1.7.0] — 2026-12-02
 
 ### Added

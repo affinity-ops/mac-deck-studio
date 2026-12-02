@@ -337,6 +337,13 @@ function buildWakeVariants(wakePhraseRaw) {
       variants.add(v.replace(/\basai\b/g, "a s a i"));
       variants.add(v.replace(/\basai\b/g, "acai"));
     }
+    if (/\balba\b/.test(v)) {
+      variants.add(v.replace(/\balba\b/g, "alber"));
+      variants.add(v.replace(/\balba\b/g, "albar"));
+      variants.add(v.replace(/\balba\b/g, "albert"));
+      variants.add(v.replace(/\balba\b/g, "elbow"));
+      variants.add(v.replace(/\balba\b/g, "alpha"));
+    }
   }
   return Array.from(variants).sort((a, b) => b.length - a.length);
 }
@@ -406,6 +413,7 @@ class MacDeckVoiceEngine {
     this._userPaused = false;
     this._cachedGeo = null; // { city, lat, lon, fetchedAt }
     this._activeTimers = []; // [{ id, label, endsAt, handle }]
+    this._lastResearchUrl = "";
     this._handledOffset = 0;
     this._lastRawTranscript = "";
     this._speaking = false;
@@ -482,6 +490,7 @@ class MacDeckVoiceEngine {
     let aiProvider = ALLOWED_AI_PROVIDERS.has(raw.aiProvider)
       ? raw.aiProvider
       : (raw.ollamaChatEnabled ? "ollama" : "off");
+    const aiWebSearchEnabled = raw.aiWebSearchEnabled !== false;
     const elevenVoiceId = typeof raw.elevenVoiceId === "string" && ELEVEN_VOICE_ID_RE.test(raw.elevenVoiceId.trim())
       ? raw.elevenVoiceId.trim()
       : ELEVENLABS_VOICES[0].id;
@@ -498,6 +507,7 @@ class MacDeckVoiceEngine {
       audioSource,
       conversationMode,
       aiProvider,
+      aiWebSearchEnabled,
       geminiApiKey,
       groqApiKey,
       aiModel,
@@ -1950,16 +1960,143 @@ class MacDeckVoiceEngine {
     this._activeTimers.push({ id, label: label || "", endsAt, handle });
   }
 
-  _buildAiSystemPrompt() {
+  _getAssistantName() {
+    const first = String(this.settings.wakePhrase || "Hey Echo").split(",")[0].trim();
+    const cleaned = first.replace(/^(?:hey|hi|ok|okay|hello)\s+/i, "").trim();
+    return cleaned || "Echo";
+  }
+
+  _buildAiSystemPrompt(webContext) {
     const now = new Date();
     const dateStr = now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     const timeStr = now.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" });
-    return (
-      "You are Echo, a warm, natural, witty British voice assistant running on Mac Deck Studio. " +
+    const name = this._getAssistantName();
+    let prompt =
+      `You are ${name}, a knowledgeable, friendly British AI voice and research assistant. ` +
       `Current local date and time: ${dateStr}, ${timeStr}. ` +
-      "Keep every reply concise and conversational: 1 to 3 short spoken sentences (under 55 words) suitable to be read aloud. " +
-      "Never use markdown, asterisks, bullet points, numbered lists, URLs, or emojis."
-    );
+      "You can answer ANY general knowledge, research, science, tech, business, history, or current-events question freely — never say you are limited to Mac Deck Studio or that you cannot help with topics outside the app. " +
+      "Keep replies natural, direct, and concise: 1 to 3 short spoken sentences (under 65 words) suitable to be read aloud. " +
+      "Never use markdown, asterisks, bullet points, numbered lists, URLs, or emojis.";
+    if (webContext) {
+      prompt +=
+        "\n\nLive internet research results retrieved right now for the user's question (use these up-to-date facts to answer accurately):\n" +
+        webContext;
+    }
+    return prompt;
+  }
+
+  _shouldRunWebResearch(userText) {
+    if (!this.settings.aiWebSearchEnabled) return false;
+    const norm = normalizeSpeech(userText);
+    if (!norm || norm.length < 4) return false;
+    // Skip live web search only for pure tiny social chitchat
+    if (/^(hello|hi|hey|good morning|good afternoon|good evening|thanks|thank you|cheers|tell me a joke|another joke|how are you|who are you|nice|cool|awesome|great|okay|ok|yes|no|sure)$/.test(norm)) {
+      return false;
+    }
+    return true;
+  }
+
+  async _fetchWebResearchContext(rawQuery) {
+    const q = String(rawQuery || "")
+      .replace(/^(?:please|can you|could you|would you|research|look up|find out about|find out|check online for|check online|search online for|search the web for|tell me about|what do you know about)\s+/i, "")
+      .trim();
+    if (!q || q.length < 2) return { context: "", topUrl: "" };
+
+    const snippets = [];
+    let topUrl = "https://www.google.com/search?q=" + encodeURIComponent(q);
+
+    const fetchNews = async () => {
+      const url = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-GB&gl=GB&ceid=GB:en`;
+      const resp = await fetch(url, { signal: AbortSignal.timeout(3500) });
+      if (!resp.ok) return [];
+      const xml = await resp.text();
+      const items = xml.split(/<item>/i).slice(1, 5);
+      const out = [];
+      for (const item of items) {
+        const tm = /<title>([\s\S]*?)<\/title>/i.exec(item);
+        const dm = /<pubDate>([\s\S]*?)<\/pubDate>/i.exec(item);
+        const lm = /<link>([\s\S]*?)<\/link>/i.exec(item);
+        const title = tm ? decodeXmlEntities(tm[1]) : "";
+        const date = dm ? decodeXmlEntities(dm[1]).replace(/\s+\d\d:\d\d:\d\d.*$/, "") : "";
+        const link = lm ? decodeXmlEntities(lm[1]) : "";
+        if (title) {
+          out.push({ text: `[News ${date}] ${title}`, url: link });
+        }
+      }
+      return out;
+    };
+
+    const fetchWiki = async () => {
+      const searchUrl =
+        "https://en.wikipedia.org/w/api.php?action=query&list=search&srlimit=2&utf8=1&format=json&srsearch=" +
+        encodeURIComponent(q);
+      const sResp = await fetch(searchUrl, {
+        headers: { "User-Agent": "MacDeckStudio/1.7.1" },
+        signal: AbortSignal.timeout(3500)
+      });
+      if (!sResp.ok) return [];
+      const sData = await sResp.json();
+      const hits = Array.isArray(sData && sData.query && sData.query.search) ? sData.query.search : [];
+      const out = [];
+      if (hits[0] && hits[0].title) {
+        const title = String(hits[0].title);
+        const pageUrl = "https://en.wikipedia.org/wiki/" + encodeURIComponent(title.replace(/\s+/g, "_"));
+        try {
+          const sumResp = await fetch(
+            "https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(title.replace(/\s+/g, "_")),
+            { headers: { "User-Agent": "MacDeckStudio/1.7.1" }, signal: AbortSignal.timeout(2500) }
+          );
+          if (sumResp.ok) {
+            const sumData = await sumResp.json();
+            const ext = String((sumData && sumData.extract) || "").replace(/\s+/g, " ").trim().slice(0, 420);
+            if (ext) {
+              out.push({ text: `[Wikipedia: ${title}] ${ext}`, url: pageUrl });
+              return out;
+            }
+          }
+        } catch (_e) { /* fall back to search snippet */ }
+        const snip = decodeXmlEntities(hits[0].snippet || "");
+        if (snip) out.push({ text: `[Wikipedia: ${title}] ${snip}`, url: pageUrl });
+      }
+      return out;
+    };
+
+    const fetchDdg = async () => {
+      const url = "https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q=" + encodeURIComponent(q);
+      const resp = await fetch(url, { signal: AbortSignal.timeout(2500) });
+      if (!resp.ok) return [];
+      const d = await resp.json();
+      const out = [];
+      if (d && d.AbstractText) {
+        out.push({ text: `[Web Summary] ${String(d.AbstractText).slice(0, 360)}`, url: String(d.AbstractURL || "") });
+      } else if (d && d.Answer) {
+        out.push({ text: `[Instant Answer] ${String(d.Answer).slice(0, 260)}`, url: "" });
+      }
+      return out;
+    };
+
+    const settled = await Promise.allSettled([fetchWiki(), fetchDdg(), fetchNews()]);
+    const wikiItems = settled[0].status === "fulfilled" ? settled[0].value : [];
+    const ddgItems = settled[1].status === "fulfilled" ? settled[1].value : [];
+    const newsItems = settled[2].status === "fulfilled" ? settled[2].value : [];
+
+    // Prioritize live news first for current/price/latest queries, Wikipedia/DDG first for general research
+    const wantsRecent = /\b(latest|today|now|current|price|cost|news|recent|2025|2026|score|winner|stock|crypto|bitcoin|election|release)\b/i.test(q);
+    const ordered = wantsRecent
+      ? [...newsItems.slice(0, 3), ...ddgItems.slice(0, 1), ...wikiItems.slice(0, 1)]
+      : [...ddgItems.slice(0, 1), ...wikiItems.slice(0, 1), ...newsItems.slice(0, 3)];
+
+    for (const item of ordered) {
+      if (item && item.text) {
+        snippets.push(item.text);
+        if (item.url && /^https?:\/\//i.test(item.url) && topUrl.includes("google.com/search")) {
+          topUrl = item.url;
+        }
+      }
+    }
+
+    const context = snippets.join("\n").slice(0, 1300);
+    return { context, topUrl };
   }
 
   _cleanSpokenAiText(raw) {
@@ -1977,7 +2114,7 @@ class MacDeckVoiceEngine {
     }
   }
 
-  async _askGemini(userText) {
+  async _askGemini(userText, webContext) {
     const key = this.settings.geminiApiKey;
     if (!key) return { ok: false, error: "Add your Gemini API key in Voice Settings to chat with Gemini." };
     const model = this.settings.aiModel || "gemini-2.5-flash";
@@ -1998,10 +2135,10 @@ class MacDeckVoiceEngine {
             "x-goog-api-key": key
           },
           body: JSON.stringify({
-            system_instruction: { parts: [{ text: this._buildAiSystemPrompt() }] },
+            system_instruction: { parts: [{ text: this._buildAiSystemPrompt(webContext) }] },
             contents,
             generationConfig: {
-              maxOutputTokens: 120,
+              maxOutputTokens: 130,
               temperature: 0.7,
               thinkingConfig: { thinkingBudget: 0 }
             }
@@ -2020,16 +2157,16 @@ class MacDeckVoiceEngine {
       const text = this._cleanSpokenAiText(Array.isArray(parts) ? parts.map((p) => p.text || "").join(" ") : "");
       if (!text) return { ok: false, error: null };
       this._recordChatTurn(userText, text);
-      return { ok: true, text, label: "Gemini" };
+      return { ok: true, text, label: webContext ? "Gemini + Web" : "Gemini" };
     } catch (_e) {
       return { ok: false, error: null };
     }
   }
 
-  async _askOpenAiCompat(endpoint, apiKey, model, label, userText) {
+  async _askOpenAiCompat(endpoint, apiKey, model, label, userText, webContext) {
     if (!apiKey) return { ok: false, error: `Add your ${label} API key in Voice Settings to enable AI chat.` };
     const messages = [
-      { role: "system", content: this._buildAiSystemPrompt() },
+      { role: "system", content: this._buildAiSystemPrompt(webContext) },
       ...this._chatHistory.slice(-12),
       { role: "user", content: userText }
     ];
@@ -2043,7 +2180,7 @@ class MacDeckVoiceEngine {
         body: JSON.stringify({
           model,
           messages,
-          max_tokens: 120,
+          max_tokens: 130,
           temperature: 0.7
         }),
         signal: AbortSignal.timeout(9000)
@@ -2059,13 +2196,13 @@ class MacDeckVoiceEngine {
       const text = this._cleanSpokenAiText(raw);
       if (!text) return { ok: false, error: null };
       this._recordChatTurn(userText, text);
-      return { ok: true, text, label };
+      return { ok: true, text, label: webContext ? `${label} + Web` : label };
     } catch (_e) {
       return { ok: false, error: null };
     }
   }
 
-  async _askLocalOllama(userText) {
+  async _askLocalOllama(userText, webContext) {
     try {
       let modelName = this.settings.aiModel || "";
       if (!modelName) {
@@ -2083,7 +2220,7 @@ class MacDeckVoiceEngine {
       if (!modelName) return { ok: false, error: null };
 
       const messages = [
-        { role: "system", content: this._buildAiSystemPrompt() },
+        { role: "system", content: this._buildAiSystemPrompt(webContext) },
         ...this._chatHistory.slice(-8),
         { role: "user", content: userText }
       ];
@@ -2094,17 +2231,17 @@ class MacDeckVoiceEngine {
           model: modelName,
           stream: false,
           keep_alive: "30m",
-          options: { num_predict: 80, temperature: 0.7 },
+          options: { num_predict: 95, temperature: 0.7 },
           messages
         }),
-        signal: AbortSignal.timeout(25000)
+        signal: AbortSignal.timeout(28000)
       });
       if (!chatResp.ok) return { ok: false, error: null };
       const chatData = await chatResp.json();
       const text = this._cleanSpokenAiText(chatData && chatData.message && chatData.message.content);
       if (!text) return { ok: false, error: null };
       this._recordChatTurn(userText, text);
-      return { ok: true, text, label: `Ollama (${modelName})` };
+      return { ok: true, text, label: webContext ? `Ollama + Web (${modelName})` : `Ollama (${modelName})` };
     } catch (_e) {
       return { ok: false, error: null };
     }
@@ -2113,14 +2250,25 @@ class MacDeckVoiceEngine {
   async _askAiBrain(userText) {
     const provider = this.settings.aiProvider || "off";
     if (provider === "off") return null;
-    if (provider === "gemini") return this._askGemini(userText);
+
+    let webContext = "";
+    if (this._shouldRunWebResearch(userText)) {
+      const research = await this._fetchWebResearchContext(userText);
+      webContext = research.context || "";
+      if (research.topUrl) {
+        this._lastResearchUrl = research.topUrl;
+      }
+    }
+
+    if (provider === "gemini") return this._askGemini(userText, webContext);
     if (provider === "groq") {
       return this._askOpenAiCompat(
         "https://api.groq.com/openai/v1/chat/completions",
         this.settings.groqApiKey,
         this.settings.aiModel || "llama-3.3-70b-versatile",
         "Groq",
-        userText
+        userText,
+        webContext
       );
     }
     if (provider === "openai") {
@@ -2129,10 +2277,11 @@ class MacDeckVoiceEngine {
         this.settings.openaiApiKey,
         this.settings.aiModel || "gpt-4o-mini",
         "OpenAI",
-        userText
+        userText,
+        webContext
       );
     }
-    if (provider === "ollama") return this._askLocalOllama(userText);
+    if (provider === "ollama") return this._askLocalOllama(userText, webContext);
     return null;
   }
 
@@ -2304,11 +2453,21 @@ class MacDeckVoiceEngine {
       };
     }
 
-    if (/^(search for|search|google|look up)\s+(.+)$/.test(cmd)) {
-      const query = cmd.replace(/^(search for|search|google|look up)\s+/i, "").trim();
+    if (/^(open the source|open that source|open that link|open that page|show me the source|open the article|open search results)$/.test(cmd)) {
+      if (this._lastResearchUrl && /^https?:\/\//i.test(this._lastResearchUrl)) {
+        execFile("/usr/bin/open", [this._lastResearchUrl], () => {});
+        return { reply: "Opening that source in your browser.", actionSummary: "Opened research source", keepAwake: null };
+      }
+      return { reply: "I haven't looked up a source yet.", actionSummary: "No source URL", keepAwake: null };
+    }
+
+    if (/^(google|search google for|search google)\s+(.+)$/.test(cmd) ||
+        ((this.settings.aiProvider || "off") === "off" && /^(search for|search|look up)\s+(.+)$/.test(cmd))) {
+      const query = cmd.replace(/^(search google for|search google|search for|search|google|look up)\s+/i, "").trim();
       const searchUrl = "https://www.google.com/search?q=" + encodeURIComponent(query);
+      this._lastResearchUrl = searchUrl;
       execFile("/usr/bin/open", [searchUrl], () => {});
-      return { reply: "Searching for " + query + ".", actionSummary: "Web search: " + query, keepAwake: null };
+      return { reply: "Searching Google for " + query + ".", actionSummary: "Web search: " + query, keepAwake: null };
     }
 
     if (/^(set )?(the )?volume( to)? (\d{1,3})(\s*percent)?$/.test(cmd)) {

@@ -184,6 +184,8 @@
     voiceGroqKeyInput: document.getElementById("voiceGroqKeyInput"),
     voiceAiModelWrap: document.getElementById("voiceAiModelWrap"),
     voiceAiModelInput: document.getElementById("voiceAiModelInput"),
+    voiceAiWebSearchWrap: document.getElementById("voiceAiWebSearchWrap"),
+    voiceAiWebSearchCheck: document.getElementById("voiceAiWebSearchCheck"),
     btnVoiceModalPause: document.getElementById("btnVoiceModalPause"),
     btnVoiceListenNow: document.getElementById("btnVoiceListenNow"),
     btnVoiceTestSpeak: document.getElementById("btnVoiceTestSpeak"),
@@ -1394,6 +1396,7 @@
     if (els.voiceGeminiKeyWrap) els.voiceGeminiKeyWrap.classList.toggle("hidden", ai !== "gemini");
     if (els.voiceGroqKeyWrap) els.voiceGroqKeyWrap.classList.toggle("hidden", ai !== "groq");
     if (els.voiceAiModelWrap) els.voiceAiModelWrap.classList.toggle("hidden", ai === "off");
+    if (els.voiceAiWebSearchWrap) els.voiceAiWebSearchWrap.classList.toggle("hidden", ai === "off");
   }
 
   function applyVoiceStatus(vs) {
@@ -1509,6 +1512,7 @@
     if (els.voiceGeminiKeyInput) els.voiceGeminiKeyInput.value = vs.geminiApiKey || "";
     if (els.voiceGroqKeyInput) els.voiceGroqKeyInput.value = vs.groqApiKey || "";
     if (els.voiceAiModelInput) els.voiceAiModelInput.value = vs.aiModel || "";
+    if (els.voiceAiWebSearchCheck) els.voiceAiWebSearchCheck.checked = vs.aiWebSearchEnabled !== false;
     els.voiceOpenAiKeyInput.value = vs.openaiApiKey || "";
     els.voiceElevenKeyInput.value = vs.elevenApiKey || "";
 
@@ -2040,6 +2044,7 @@
         wakePhrase: els.voiceWakeInput.value.trim() || "Hey Echo",
         conversationMode: els.voiceConversationSelect.value || "followup",
         aiProvider: els.voiceAiProviderSelect ? els.voiceAiProviderSelect.value : "off",
+        aiWebSearchEnabled: els.voiceAiWebSearchCheck ? els.voiceAiWebSearchCheck.checked : true,
         geminiApiKey: els.voiceGeminiKeyInput ? els.voiceGeminiKeyInput.value.trim() : "",
         groqApiKey: els.voiceGroqKeyInput ? els.voiceGroqKeyInput.value.trim() : "",
         aiModel: els.voiceAiModelInput ? els.voiceAiModelInput.value.trim() : "",
