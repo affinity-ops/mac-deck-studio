@@ -65,6 +65,7 @@ function updateTrayMenu() {
   const voiceWake = voiceStatus ? voiceStatus.wakePhrase.split(",")[0].trim() : "Hey Echo";
   const voiceEnabled = Boolean(voiceStatus && voiceStatus.enabled);
   const voicePaused = Boolean(voiceStatus && (voiceStatus.paused || voiceStatus.state === "paused"));
+  const voiceSpeaking = Boolean(voiceStatus && voiceStatus.state === "speaking");
   const convMode = (voiceStatus && voiceStatus.conversationMode) || "followup";
 
   // Swap menu bar icon dynamically so mic-paused state is instantly visible in the macOS top bar
@@ -86,6 +87,14 @@ function updateTrayMenu() {
     { label: statusLabel, enabled: false },
     { label: micStatusLabel, enabled: false },
     { type: "separator" },
+    ...(voiceSpeaking
+      ? [{
+          label: "Stop Speaking (Interrupt)",
+          click: () => {
+            if (voiceEngine) voiceEngine.stopSpeaking(true);
+          }
+        }]
+      : []),
     {
       label: voicePaused ? "Resume Microphone" : "Pause Microphone",
       enabled: voiceEnabled,
@@ -405,6 +414,8 @@ function registerIpc() {
 
   ipcMain.handle("studio:voiceTogglePause", async () => voiceEngine.togglePause());
 
+  ipcMain.handle("studio:voiceStopSpeaking", async () => voiceEngine.stopSpeaking(true));
+
   ipcMain.handle("studio:voiceTestSpeak", async () => {
     const wake = voiceEngine.settings.wakePhrase.split(",")[0].trim() || "Hey Echo";
     await voiceEngine.speak(`Hello! I am ready and listening for ${wake}.`, true);
@@ -496,6 +507,9 @@ if (!gotSingleInstanceLock) {
       },
       onVoicePauseToggle: () => {
         if (voiceEngine) voiceEngine.togglePause();
+      },
+      onVoiceStopSpeaking: () => {
+        if (voiceEngine) voiceEngine.stopSpeaking(true);
       },
       onNetworkChange: (host) => {
         if (voiceEngine) {

@@ -5,6 +5,23 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.7.2] — 2026-12-02
+
+### Added
+- **Instant Interrupt / "Stop Speaking" Everywhere (`VoiceService.java`, `voice-engine.js`, `main.js`, `studio.js`, `bridge-server.js`):**
+  - Added binary `MSG_STOP_AUDIO (0x12)` to `MacDeckVoice.apk` with non-blocking playback threading so Mac Deck Studio can cut off the Echo Show 5 speaker mid-sentence in `<50 ms` and immediately resume listening.
+  - While speaking, the toolbar button automatically switches to a red **Stop Speaking** button, **Stop Speaking (Interrupt)** appears at the top of the macOS menu bar dropdown, pressing **`Escape`** interrupts immediately, and a **`Stop Speaking` (`voice_stop`)** Echo Show 5 deck tile is now available.
+
+### Fixed
+- **Voice Randomly Falling Back to Robotic macOS System Voice (`voice-engine.js`, `piper_worker.py`):**
+  - Raised the Piper neural TTS worker timeout from `8 s` to `25 s` so larger HD models (`en_GB-cori-high`) never time out on longer replies and drop back to robotic macOS `say`.
+  - Added genuine `280 ms` natural breath pauses between sentences in `piper_worker.py` with calmer conversational prosody (`noise_scale=0.667`, `noise_w_scale=0.8`, `length_scale=0.94`) instead of rushing sentences back-to-back.
+- **Unrelated / Hallucinated Web Research Results (`voice-engine.js`):**
+  - Added strict keyword-overlap relevance filtering (`_isSnippetRelevant`) across **Bing Web RSS**, **Wikipedia**, **Google News RSS**, and **DuckDuckGo** so unrelated articles (pop bands, musicals, hotels) are rejected instead of fed into the AI.
+  - Added phonetic entity cleanup (*"one kinetic"* / *"land kind six"* → *LanKinetix*) and a strict anti-hallucination prompt rule instructing the AI to honestly say when it doesn't know rather than guessing.
+
+---
+
 ## [1.7.1] — 2026-12-02
 
 ### Added

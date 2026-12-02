@@ -43,12 +43,16 @@ public class VoiceService extends Service {
     private static final byte MSG_HELLO = 0x03;
     private static final byte MSG_PLAY_AUDIO = 0x10;
     private static final byte MSG_PLAY_CHIME = 0x11;
+    private static final byte MSG_STOP_AUDIO = 0x12;
 
     public static volatile String currentStatus = "Starting...";
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean playingReply = new AtomicBoolean(false);
+    private final AtomicBoolean stopRequested = new AtomicBoolean(false);
     private final Object audioLock = new Object();
+    private final Object playLock = new Object();
+    private volatile MediaPlayer activePlayer = null;
     private volatile AudioRecord activeRecorder = null;
     private volatile boolean recorderIdle = true;
     private Thread workerThread;
@@ -248,10 +252,14 @@ public class VoiceService extends Service {
                             if (len > 0) {
                                 in.readFully(payload);
                             }
-                            if (msgType == MSG_PLAY_CHIME) {
-                                playWakeChime();
+                            if (msgType == MSG_STOP_AUDIO) {
+                                stopPlaybackNow();
+                            } else if (msgType == MSG_PLAY_CHIME) {
+                                new Thread(this::playWakeChime, "MacDeckVoiceChime").start();
                             } else if (msgType == MSG_PLAY_AUDIO && len > 0) {
-                                playReplyAudio(payload);
+                                stopPlaybackNow();
+                                final byte[] audioCopy = payload;
+                                new Thread(() -> playReplyAudio(audioCopy), "MacDeckVoicePlay").start();
                             }
                         }
                     } catch (Exception ignored) {
@@ -355,14 +363,30 @@ public class VoiceService extends Service {
         }
     }
 
+    private void stopPlaybackNow() {
+        stopRequested.set(true);
+        synchronized (playLock) {
+            if (activePlayer != null) {
+                try { activePlayer.stop(); } catch (Exception ignored) {}
+                try { activePlayer.release(); } catch (Exception ignored) {}
+                activePlayer = null;
+            }
+            playLock.notifyAll();
+        }
+        playingReply.set(false);
+        android.util.Log.i("MacDeckVoice", "Playback interrupted immediately");
+    }
+
     private void playReplyAudio(byte[] audioBytes) {
+        stopRequested.set(false);
         playingReply.set(true);
         waitForRecorderRelease();
         MediaPlayer mp = null;
         boolean isWav = audioBytes.length >= 4 && audioBytes[0] == 'R' && audioBytes[1] == 'I' && audioBytes[2] == 'F' && audioBytes[3] == 'F';
         File tmp = new File(getCacheDir(), isWav ? "reply_audio.wav" : "reply_audio.mp3");
         try {
-            Thread.sleep(80);
+            Thread.sleep(60);
+            if (stopRequested.get()) return;
             try (FileOutputStream fos = new FileOutputStream(tmp)) {
                 fos.write(audioBytes);
             }
@@ -378,34 +402,45 @@ public class VoiceService extends Service {
             mp.setVolume(1.0f, 1.0f);
             mp.setDataSource(tmp.getAbsolutePath());
             mp.prepare();
+            if (stopRequested.get()) return;
 
-            final Object doneLock = new Object();
             final AtomicBoolean finished = new AtomicBoolean(false);
             mp.setOnCompletionListener(player -> {
                 android.util.Log.i("MacDeckVoice", "Reply playback completed");
-                synchronized (doneLock) {
+                synchronized (playLock) {
                     finished.set(true);
-                    doneLock.notifyAll();
+                    playLock.notifyAll();
                 }
             });
             mp.setOnErrorListener((player, what, extra) -> {
                 android.util.Log.e("MacDeckVoice", "MediaPlayer error what=" + what + " extra=" + extra);
-                synchronized (doneLock) {
+                synchronized (playLock) {
                     finished.set(true);
-                    doneLock.notifyAll();
+                    playLock.notifyAll();
                 }
                 return true;
             });
+            synchronized (playLock) {
+                activePlayer = mp;
+            }
             mp.start();
-            synchronized (doneLock) {
-                if (!finished.get()) {
-                    doneLock.wait(20000);
+            synchronized (playLock) {
+                if (!finished.get() && !stopRequested.get()) {
+                    playLock.wait(22000);
                 }
             }
-            Thread.sleep(280);
+            if (!stopRequested.get()) {
+                Thread.sleep(220);
+            }
         } catch (Exception e) {
             android.util.Log.e("MacDeckVoice", "Reply playback exception", e);
         } finally {
+            synchronized (playLock) {
+                if (activePlayer == mp) {
+                    activePlayer = null;
+                }
+            }
+            try { if (mp != null) { mp.stop(); } } catch (Exception ignored) {}
             try { if (mp != null) { mp.release(); } } catch (Exception ignored) {}
             playingReply.set(false);
         }

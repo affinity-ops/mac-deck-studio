@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld("macDeck", {
   getVoiceStatus: () => ipcRenderer.invoke("studio:getVoiceStatus"),
   voiceListenNow: () => ipcRenderer.invoke("studio:voiceListenNow"),
   voiceTogglePause: () => ipcRenderer.invoke("studio:voiceTogglePause"),
+  voiceStopSpeaking: () => ipcRenderer.invoke("studio:voiceStopSpeaking"),
   voiceTestSpeak: () => ipcRenderer.invoke("studio:voiceTestSpeak"),
   voiceRunText: (text) => ipcRenderer.invoke("studio:voiceRunText", text),
   openMicSettings: () => ipcRenderer.invoke("studio:openMicSettings"),

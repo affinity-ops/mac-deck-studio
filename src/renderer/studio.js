@@ -1410,16 +1410,20 @@
     els.btnVoice.classList.toggle("voice-awake", st === "awake");
 
     const isPaused = st === "paused" || Boolean(vs.paused);
+    const isSpeaking = st === "speaking";
     const voiceEnabled = Boolean(vs.enabled);
+    state.voiceSpeaking = isSpeaking;
     if (els.btnVoicePause) {
       els.btnVoicePause.classList.toggle("hidden", !voiceEnabled);
-      els.btnVoicePause.textContent = isPaused ? "Resume Mic" : "Pause Mic";
-      els.btnVoicePause.classList.toggle("btn-voice-paused", isPaused);
+      els.btnVoicePause.textContent = isSpeaking ? "Stop Speaking" : (isPaused ? "Resume Mic" : "Pause Mic");
+      els.btnVoicePause.classList.toggle("btn-voice-stop", isSpeaking);
+      els.btnVoicePause.classList.toggle("btn-voice-paused", !isSpeaking && isPaused);
     }
     if (els.btnVoiceModalPause) {
       els.btnVoiceModalPause.disabled = !voiceEnabled;
-      els.btnVoiceModalPause.textContent = isPaused ? "Resume Mic" : "Pause Mic";
-      els.btnVoiceModalPause.classList.toggle("btn-voice-paused", isPaused);
+      els.btnVoiceModalPause.textContent = isSpeaking ? "Stop Speaking" : (isPaused ? "Resume Mic" : "Pause Mic");
+      els.btnVoiceModalPause.classList.toggle("btn-voice-stop", isSpeaking);
+      els.btnVoiceModalPause.classList.toggle("btn-voice-paused", !isSpeaking && isPaused);
     }
 
     if (st === "paused") {
@@ -2008,6 +2012,15 @@
 
     els.btnVoice.addEventListener("click", openVoiceModal);
     async function handleToggleVoicePause() {
+      if (state.voiceSpeaking && api.voiceStopSpeaking) {
+        try {
+          await api.voiceStopSpeaking();
+          showToast("Interrupted — listening now");
+        } catch (err) {
+          showToast(err.message || "Could not stop speaking", true);
+        }
+        return;
+      }
       if (!api.voiceTogglePause) return;
       try {
         const res = await api.voiceTogglePause();
@@ -2016,6 +2029,12 @@
         showToast(err.message || "Could not toggle microphone pause", true);
       }
     }
+    window.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && state.voiceSpeaking && api.voiceStopSpeaking) {
+        api.voiceStopSpeaking().catch(() => {});
+        showToast("Interrupted — listening now");
+      }
+    });
     if (els.btnVoicePause) {
       els.btnVoicePause.addEventListener("click", handleToggleVoicePause);
     }

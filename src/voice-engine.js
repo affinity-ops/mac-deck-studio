@@ -13,12 +13,13 @@ const MSG_CTRL = 0x02;
 const MSG_HELLO = 0x03;
 const MSG_PLAY_AUDIO = 0x10;
 const MSG_PLAY_CHIME = 0x11;
+const MSG_STOP_AUDIO = 0x12;
 const MAX_PCM_BACKLOG_BYTES = 65536; // ~2 s of 16 kHz PCM; drop stale frames instead of leaking RAM
 
 const PIPER_VOICE_LABELS = {
-  "en_GB-cori-high": "Cori — British Neural HD (Female)",
-  "en_GB-alba-medium": "Alba — British Neural Fast (Female)",
-  "en_GB-northern_english_male-medium": "Northern Male — British Neural (Male)"
+  "en_GB-alba-medium": "Alba — British Natural & Fast (Female · Recommended)",
+  "en_GB-northern_english_male-medium": "Northern Male — British Fast (Male)",
+  "en_GB-cori-high": "Cori — British HD (Female · Slower on Intel)"
 };
 
 const OPENAI_VOICES = [
@@ -414,6 +415,9 @@ class MacDeckVoiceEngine {
     this._cachedGeo = null; // { city, lat, lon, fetchedAt }
     this._activeTimers = []; // [{ id, label, endsAt, handle }]
     this._lastResearchUrl = "";
+    this._afplayProc = null;
+    this._speakAbortResolve = null;
+    this._speakGen = 0;
     this._handledOffset = 0;
     this._lastRawTranscript = "";
     this._speaking = false;
@@ -1057,8 +1061,34 @@ class MacDeckVoiceEngine {
     return this.setPaused(!this._userPaused);
   }
 
+  stopSpeaking(listenAfter = true) {
+    this._speakGen += 1;
+    this._sendToEchoSatellite(MSG_STOP_AUDIO, Buffer.alloc(0));
+    if (this._afplayProc) {
+      try { this._afplayProc.kill("SIGKILL"); } catch (_e) { /* ignore */ }
+      this._afplayProc = null;
+    }
+    if (this._speakAbortResolve) {
+      const fn = this._speakAbortResolve;
+      this._speakAbortResolve = null;
+      fn();
+    }
+    this._speaking = false;
+    if (this.proc && this.settings.enabled && !this._stopping && !this._userPaused) {
+      this._enterStandbyOrFollowup(listenAfter ? true : false);
+    } else if (this._userPaused) {
+      this.state = "paused";
+      this.onChange();
+    }
+    return { ok: true, state: this.state };
+  }
+
   triggerPushToTalk() {
     this._userPaused = false;
+    if (this._speaking) {
+      this.stopSpeaking(true);
+      return { ok: true };
+    }
     if (!this.settings.enabled) {
       this.settings.enabled = true;
       fs.writeFileSync(this.settingsPath, JSON.stringify(this.settings, null, 2) + "\n", { mode: 0o600 });
@@ -1086,10 +1116,11 @@ class MacDeckVoiceEngine {
     const chosen = voices.find((v) => v.id === this.settings.piperVoice) || voices[0];
     if (!chosen) return null;
     const rate = Number(this.settings.speakRate) || 188;
-    // Map speakRate (default 188 -> 0.82 brisk natural pace; lower = slower, higher = faster)
-    const lengthScale = Math.max(0.65, Math.min(1.25, Number((0.82 * (188 / rate)).toFixed(2))));
+    // Calmer natural conversational cadence (0.94 at default 188; lower = faster, higher = slower)
+    const lengthScale = Math.max(0.70, Math.min(1.35, Number((0.94 * (188 / rate)).toFixed(2))));
 
-    // Fast path: persistent warm Piper ONNX worker (~120 ms instead of ~1.6 s cold Python spawn)
+    // Fast path: persistent warm Piper ONNX worker (generous 25s timeout so HD models like Cori
+    // never time out and silently fall back to robotic macOS system voice)
     const worker = this._ensurePiperWorker(chosen.modelPath);
     if (worker && worker.stdin && !worker.stdin.destroyed) {
       const id = crypto.randomBytes(6).toString("hex");
@@ -1097,7 +1128,7 @@ class MacDeckVoiceEngine {
         const timer = setTimeout(() => {
           this._piperPending.delete(id);
           resolve(null);
-        }, 8000);
+        }, 25000);
         this._piperPending.set(id, { resolve, timer });
         try {
           worker.stdin.write(JSON.stringify({ id, model: chosen.modelPath, text, lengthScale }) + "\n", "utf8");
@@ -1110,7 +1141,7 @@ class MacDeckVoiceEngine {
       if (warmRes) return warmRes;
     }
 
-    // Fallback: one-shot piper CLI invocation
+    // Fallback: one-shot piper CLI invocation (generous 25s timeout)
     const tmpWav = path.join(os.tmpdir(), "mds_piper_" + crypto.randomBytes(6).toString("hex") + ".wav");
     try {
       const ok = await new Promise((resolve) => {
@@ -1120,7 +1151,7 @@ class MacDeckVoiceEngine {
             "-m", "piper",
             "-m", chosen.modelPath,
             "--length-scale", String(lengthScale),
-            "--sentence-silence", "0.14",
+            "--sentence-silence", "0.28",
             "--output_file", tmpWav
           ],
           { stdio: ["pipe", "ignore", "ignore"] }
@@ -1128,7 +1159,7 @@ class MacDeckVoiceEngine {
         const timer = setTimeout(() => {
           try { child.kill("SIGKILL"); } catch (_e) { /* ignore */ }
           resolve(false);
-        }, 12000);
+        }, 25000);
         child.on("error", () => { clearTimeout(timer); resolve(false); });
         child.on("close", (code) => { clearTimeout(timer); resolve(code === 0); });
         child.stdin.end(text + "\n", "utf8");
@@ -1235,7 +1266,11 @@ class MacDeckVoiceEngine {
     try {
       fs.writeFileSync(tmp, buf);
       await new Promise((resolve) => {
-        execFile("/usr/bin/afplay", [tmp], { timeout: 20000 }, () => resolve());
+        const child = execFile("/usr/bin/afplay", [tmp], { timeout: 25000 }, () => {
+          if (this._afplayProc === child) this._afplayProc = null;
+          resolve();
+        });
+        this._afplayProc = child;
       });
     } finally {
       try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch (_e) { /* ignore */ }
@@ -1292,6 +1327,7 @@ class MacDeckVoiceEngine {
       return;
     }
 
+    const myGen = ++this._speakGen;
     this._speaking = true;
     const prevState = this.state;
     if (this.proc) {
@@ -1302,25 +1338,39 @@ class MacDeckVoiceEngine {
 
     try {
       const audio = await this._synthesizeAudio(clean);
+      if (myGen !== this._speakGen) return;
       if (audio && audio.buf && audio.buf.length > 0) {
         const sendToEcho = this.settings.audioSource !== "mac" && Boolean(this.echoSatellite);
         if (sendToEcho && this._sendToEchoSatellite(MSG_PLAY_AUDIO, audio.buf)) {
           const waitMs = estimateAudioDurationMs(audio.buf);
-          await new Promise((r) => setTimeout(r, waitMs));
+          await new Promise((resolve) => {
+            const t = setTimeout(() => {
+              if (this._speakAbortResolve === finish) this._speakAbortResolve = null;
+              resolve();
+            }, waitMs);
+            const finish = () => {
+              clearTimeout(t);
+              resolve();
+            };
+            this._speakAbortResolve = finish;
+          });
         } else {
           await this._playAudioOnMac(audio.buf, audio.ext);
         }
       }
     } finally {
-      setTimeout(() => {
-        this._speaking = false;
-        if (this.proc && this.settings.enabled && !this._stopping) {
-          this._enterStandbyOrFollowup(keepAwake);
-        } else {
-          this.state = prevState === "speaking" ? "off" : prevState;
-          this.onChange();
-        }
-      }, 260);
+      if (myGen === this._speakGen) {
+        setTimeout(() => {
+          if (myGen !== this._speakGen) return;
+          this._speaking = false;
+          if (this.proc && this.settings.enabled && !this._stopping) {
+            this._enterStandbyOrFollowup(keepAwake);
+          } else {
+            this.state = prevState === "speaking" ? "off" : prevState;
+            this.onChange();
+          }
+        }, 260);
+      }
     }
   }
 
@@ -1974,22 +2024,65 @@ class MacDeckVoiceEngine {
     let prompt =
       `You are ${name}, a knowledgeable, friendly British AI voice and research assistant. ` +
       `Current local date and time: ${dateStr}, ${timeStr}. ` +
-      "You can answer ANY general knowledge, research, science, tech, business, history, or current-events question freely — never say you are limited to Mac Deck Studio or that you cannot help with topics outside the app. " +
-      "Keep replies natural, direct, and concise: 1 to 3 short spoken sentences (under 65 words) suitable to be read aloud. " +
+      "You can answer general knowledge, research, science, tech, business, history, and current-events questions — never say you are limited to Mac Deck Studio. " +
+      "CRITICAL ACCURACY RULE: Only state facts you are genuinely certain of or that directly appear in the retrieved web results below. " +
+      "If you do not recognise a brand, name, or topic (or have no relevant web results for it), NEVER guess or invent a pop band, movie, musical, or company — honestly say you couldn't find reliable information on it and ask if you misheard the name. " +
+      "Keep every reply brief and conversational: 1 to 2 short spoken sentences (under 40 words) with natural punctuation. " +
       "Never use markdown, asterisks, bullet points, numbered lists, URLs, or emojis.";
     if (webContext) {
       prompt +=
-        "\n\nLive internet research results retrieved right now for the user's question (use these up-to-date facts to answer accurately):\n" +
+        "\n\nVerified live web results retrieved right now (use ONLY results that directly answer the user's question):\n" +
         webContext;
+    } else {
+      prompt +=
+        "\n\nNo verified live web results matched this query. If the user is asking about a specific niche brand, website, or recent event you aren't certain about, say honestly that you couldn't find reliable live info on it.";
     }
     return prompt;
+  }
+
+  _repairQueryEntities(raw) {
+    return String(raw || "")
+      .replace(/\b(?:one kinetic|one kinetics|land kind six|lung kind six|lan kinetics|land kinetics|lan kinetic)\b/gi, "LanKinetix")
+      .replace(/\b(?:a s a i)\b/gi, "Affinity Smart AI");
+  }
+
+  _extractKeywords(text) {
+    const stop = new Set([
+      "what", "whats", "can", "you", "tell", "about", "the", "for", "how", "who", "why", "where", "when",
+      "does", "did", "are", "was", "were", "with", "from", "into", "that", "this", "these", "those",
+      "please", "could", "would", "should", "research", "look", "find", "out", "check", "online",
+      "search", "web", "latest", "recent", "current", "today", "now", "news", "info", "information",
+      "know", "give", "some", "more", "spell", "spelt", "called", "named", "mean", "means"
+    ]);
+    return normalizeSpeech(text)
+      .split(/\s+/)
+      .filter((w) => w.length >= 3 && !stop.has(w));
+  }
+
+  _isSnippetRelevant(queryKeywords, title, text) {
+    if (!queryKeywords.length) return true;
+    const hay = normalizeSpeech((title || "") + " " + (text || ""));
+    if (!hay) return false;
+    const hayWords = hay.split(/\s+/);
+    let hits = 0;
+    for (const kw of queryKeywords) {
+      if (hay.includes(kw)) {
+        hits += 1;
+        continue;
+      }
+      if (kw.length >= 5 && hayWords.some((hw) => hw.length >= 5 && fuzzySimilarity(kw, hw) >= 0.84)) {
+        hits += 1;
+      }
+    }
+    // Single-entity query (e.g. "lankinetix") MUST match that entity; multi-word needs >= 50% match
+    const needed = queryKeywords.length === 1 ? 1 : Math.max(1, Math.ceil(queryKeywords.length * 0.5));
+    return hits >= needed;
   }
 
   _shouldRunWebResearch(userText) {
     if (!this.settings.aiWebSearchEnabled) return false;
     const norm = normalizeSpeech(userText);
     if (!norm || norm.length < 4) return false;
-    // Skip live web search only for pure tiny social chitchat
     if (/^(hello|hi|hey|good morning|good afternoon|good evening|thanks|thank you|cheers|tell me a joke|another joke|how are you|who are you|nice|cool|awesome|great|okay|ok|yes|no|sure)$/.test(norm)) {
       return false;
     }
@@ -1997,20 +2090,48 @@ class MacDeckVoiceEngine {
   }
 
   async _fetchWebResearchContext(rawQuery) {
-    const q = String(rawQuery || "")
-      .replace(/^(?:please|can you|could you|would you|research|look up|find out about|find out|check online for|check online|search online for|search the web for|tell me about|what do you know about)\s+/i, "")
+    const repaired = this._repairQueryEntities(rawQuery);
+    const q = String(repaired || "")
+      .replace(/^(?:please|can you|could you|would you|what can you tell me about|what do you know about|tell me about|research|look up|find out about|find out|check online for|check online|search online for|search the web for)\s+/i, "")
+      .replace(/\b(?:spell|spelt)\s+[a-z\s]{2,20}$/i, "")
       .trim();
     if (!q || q.length < 2) return { context: "", topUrl: "" };
 
+    const queryKeywords = this._extractKeywords(q);
     const snippets = [];
     let topUrl = "https://www.google.com/search?q=" + encodeURIComponent(q);
+
+    const fetchBingRss = async () => {
+      const url = `https://www.bing.com/search?q=${encodeURIComponent(q)}&format=rss`;
+      const resp = await fetch(url, {
+        headers: { "User-Agent": "Mozilla/5.0" },
+        signal: AbortSignal.timeout(3500)
+      });
+      if (!resp.ok) return [];
+      const xml = await resp.text();
+      const items = xml.split(/<item>/i).slice(1, 6);
+      const out = [];
+      for (const item of items) {
+        const tm = /<title>([\s\S]*?)<\/title>/i.exec(item);
+        const dm = /<description>([\s\S]*?)<\/description>/i.exec(item);
+        const lm = /<link>([\s\S]*?)<\/link>/i.exec(item);
+        const title = tm ? decodeXmlEntities(tm[1]) : "";
+        const desc = dm ? decodeXmlEntities(dm[1]) : "";
+        const link = lm ? decodeXmlEntities(lm[1]) : "";
+        if ((title || desc) && this._isSnippetRelevant(queryKeywords, title, desc)) {
+          out.push({ text: `[Web: ${title}] ${desc}`.slice(0, 320), url: link });
+          if (out.length >= 2) break;
+        }
+      }
+      return out;
+    };
 
     const fetchNews = async () => {
       const url = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-GB&gl=GB&ceid=GB:en`;
       const resp = await fetch(url, { signal: AbortSignal.timeout(3500) });
       if (!resp.ok) return [];
       const xml = await resp.text();
-      const items = xml.split(/<item>/i).slice(1, 5);
+      const items = xml.split(/<item>/i).slice(1, 6);
       const out = [];
       for (const item of items) {
         const tm = /<title>([\s\S]*?)<\/title>/i.exec(item);
@@ -2019,8 +2140,9 @@ class MacDeckVoiceEngine {
         const title = tm ? decodeXmlEntities(tm[1]) : "";
         const date = dm ? decodeXmlEntities(dm[1]).replace(/\s+\d\d:\d\d:\d\d.*$/, "") : "";
         const link = lm ? decodeXmlEntities(lm[1]) : "";
-        if (title) {
+        if (title && this._isSnippetRelevant(queryKeywords, title, "")) {
           out.push({ text: `[News ${date}] ${title}`, url: link });
+          if (out.length >= 3) break;
         }
       }
       return out;
@@ -2028,37 +2150,36 @@ class MacDeckVoiceEngine {
 
     const fetchWiki = async () => {
       const searchUrl =
-        "https://en.wikipedia.org/w/api.php?action=query&list=search&srlimit=2&utf8=1&format=json&srsearch=" +
+        "https://en.wikipedia.org/w/api.php?action=query&list=search&srlimit=3&utf8=1&format=json&srsearch=" +
         encodeURIComponent(q);
       const sResp = await fetch(searchUrl, {
-        headers: { "User-Agent": "MacDeckStudio/1.7.1" },
+        headers: { "User-Agent": "MacDeckStudio/1.7.2" },
         signal: AbortSignal.timeout(3500)
       });
       if (!sResp.ok) return [];
       const sData = await sResp.json();
       const hits = Array.isArray(sData && sData.query && sData.query.search) ? sData.query.search : [];
-      const out = [];
-      if (hits[0] && hits[0].title) {
-        const title = String(hits[0].title);
+      for (const hit of hits) {
+        const title = String((hit && hit.title) || "");
+        const snip = decodeXmlEntities((hit && hit.snippet) || "");
+        if (!title || !this._isSnippetRelevant(queryKeywords, title, snip)) continue;
         const pageUrl = "https://en.wikipedia.org/wiki/" + encodeURIComponent(title.replace(/\s+/g, "_"));
         try {
           const sumResp = await fetch(
             "https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(title.replace(/\s+/g, "_")),
-            { headers: { "User-Agent": "MacDeckStudio/1.7.1" }, signal: AbortSignal.timeout(2500) }
+            { headers: { "User-Agent": "MacDeckStudio/1.7.2" }, signal: AbortSignal.timeout(2500) }
           );
           if (sumResp.ok) {
             const sumData = await sumResp.json();
-            const ext = String((sumData && sumData.extract) || "").replace(/\s+/g, " ").trim().slice(0, 420);
-            if (ext) {
-              out.push({ text: `[Wikipedia: ${title}] ${ext}`, url: pageUrl });
-              return out;
+            const ext = String((sumData && sumData.extract) || "").replace(/\s+/g, " ").trim().slice(0, 380);
+            if (ext && this._isSnippetRelevant(queryKeywords, title, ext)) {
+              return [{ text: `[Wikipedia: ${title}] ${ext}`, url: pageUrl }];
             }
           }
-        } catch (_e) { /* fall back to search snippet */ }
-        const snip = decodeXmlEntities(hits[0].snippet || "");
-        if (snip) out.push({ text: `[Wikipedia: ${title}] ${snip}`, url: pageUrl });
+        } catch (_e) { /* fallback */ }
+        if (snip) return [{ text: `[Wikipedia: ${title}] ${snip}`, url: pageUrl }];
       }
-      return out;
+      return [];
     };
 
     const fetchDdg = async () => {
@@ -2066,25 +2187,25 @@ class MacDeckVoiceEngine {
       const resp = await fetch(url, { signal: AbortSignal.timeout(2500) });
       if (!resp.ok) return [];
       const d = await resp.json();
-      const out = [];
-      if (d && d.AbstractText) {
-        out.push({ text: `[Web Summary] ${String(d.AbstractText).slice(0, 360)}`, url: String(d.AbstractURL || "") });
-      } else if (d && d.Answer) {
-        out.push({ text: `[Instant Answer] ${String(d.Answer).slice(0, 260)}`, url: "" });
+      if (d && d.AbstractText && this._isSnippetRelevant(queryKeywords, d.Heading || "", d.AbstractText)) {
+        return [{ text: `[Web Summary] ${String(d.AbstractText).slice(0, 340)}`, url: String(d.AbstractURL || "") }];
       }
-      return out;
+      if (d && d.Answer) {
+        return [{ text: `[Instant Answer] ${String(d.Answer).slice(0, 240)}`, url: "" }];
+      }
+      return [];
     };
 
-    const settled = await Promise.allSettled([fetchWiki(), fetchDdg(), fetchNews()]);
-    const wikiItems = settled[0].status === "fulfilled" ? settled[0].value : [];
-    const ddgItems = settled[1].status === "fulfilled" ? settled[1].value : [];
-    const newsItems = settled[2].status === "fulfilled" ? settled[2].value : [];
+    const settled = await Promise.allSettled([fetchBingRss(), fetchWiki(), fetchDdg(), fetchNews()]);
+    const bingItems = settled[0].status === "fulfilled" ? settled[0].value : [];
+    const wikiItems = settled[1].status === "fulfilled" ? settled[1].value : [];
+    const ddgItems = settled[2].status === "fulfilled" ? settled[2].value : [];
+    const newsItems = settled[3].status === "fulfilled" ? settled[3].value : [];
 
-    // Prioritize live news first for current/price/latest queries, Wikipedia/DDG first for general research
     const wantsRecent = /\b(latest|today|now|current|price|cost|news|recent|2025|2026|score|winner|stock|crypto|bitcoin|election|release)\b/i.test(q);
     const ordered = wantsRecent
-      ? [...newsItems.slice(0, 3), ...ddgItems.slice(0, 1), ...wikiItems.slice(0, 1)]
-      : [...ddgItems.slice(0, 1), ...wikiItems.slice(0, 1), ...newsItems.slice(0, 3)];
+      ? [...newsItems.slice(0, 2), ...bingItems.slice(0, 2), ...ddgItems.slice(0, 1), ...wikiItems.slice(0, 1)]
+      : [...bingItems.slice(0, 2), ...ddgItems.slice(0, 1), ...wikiItems.slice(0, 1), ...newsItems.slice(0, 2)];
 
     for (const item of ordered) {
       if (item && item.text) {
@@ -2095,7 +2216,7 @@ class MacDeckVoiceEngine {
       }
     }
 
-    const context = snippets.join("\n").slice(0, 1300);
+    const context = snippets.join("\n").slice(0, 1250);
     return { context, topUrl };
   }
 

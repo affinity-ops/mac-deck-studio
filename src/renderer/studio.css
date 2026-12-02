@@ -1435,6 +1435,12 @@ select:focus-visible {
   background: rgba(245, 158, 11, 0.14) !important;
 }
 
+.btn-voice-stop {
+  border-color: rgba(239, 68, 68, 0.7) !important;
+  color: #fca5a5 !important;
+  background: rgba(220, 38, 38, 0.22) !important;
+}
+
 .voice-dot.error {
   background: #ff453a;
 }

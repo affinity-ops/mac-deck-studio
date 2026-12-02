@@ -94,7 +94,8 @@ const MEDIA_ACTIONS_META = [
   { cmd: "screenshot", label: "Screenshot Tool", symbol: "camera.fill", color: "#0284C7" },
   { cmd: "sleep_display", label: "Sleep Display", symbol: "moon.fill", color: "#1E293B" },
   { cmd: "voice_listen", label: "Push to Talk", symbol: "mic.fill", color: "#0A84FF" },
-  { cmd: "voice_pause", label: "Pause Mic", symbol: "mic.slash.fill", color: "#D97706" }
+  { cmd: "voice_pause", label: "Pause Mic", symbol: "mic.slash.fill", color: "#D97706" },
+  { cmd: "voice_stop", label: "Stop Speaking", symbol: "stop.circle.fill", color: "#DC2626" }
 ];
 
 const CURATED_SYMBOLS = [
@@ -172,7 +173,8 @@ const MEDIA_COMMANDS = {
   screenshot: ["/usr/bin/open", ["-a", "/System/Applications/Utilities/Screenshot.app"]],
   sleep_display: ["/usr/bin/pmset", ["displaysleepnow"]],
   voice_listen: null,
-  voice_pause: null
+  voice_pause: null,
+  voice_stop: null
 };
 
 class RateLimiter {
@@ -797,6 +799,7 @@ class MacroDeckBridgeServer {
     this.onChange = options.onChange || (() => {});
     this.onVoiceTrigger = options.onVoiceTrigger || (() => {});
     this.onVoicePauseToggle = options.onVoicePauseToggle || (() => {});
+    this.onVoiceStopSpeaking = options.onVoiceStopSpeaking || (() => {});
     this.onNetworkChange = options.onNetworkChange || (() => {});
 
     fs.mkdirSync(this.dataDir, { recursive: true });
@@ -1648,6 +1651,12 @@ class MacroDeckBridgeServer {
       }
       if (action.cmd === "voice_pause") {
         this.onVoicePauseToggle();
+        this.onChange();
+        return { nextPage: currentPage, warning: null };
+      }
+      if (action.cmd === "voice_stop") {
+        this.lastEvent = "Voice: Interrupted reply";
+        this.onVoiceStopSpeaking();
         this.onChange();
         return { nextPage: currentPage, warning: null };
       }
