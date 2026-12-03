@@ -5,7 +5,7 @@
 [![Dependencies](https://img.shields.io/badge/Runtime%20Deps-Zero-30D158?style=flat-square)](#architecture--security)
 [![License: MIT](https://img.shields.io/badge/License-MIT-7C3AED?style=flat-square)](LICENSE)
 
-**Free, open-source native macOS bridge and visual deck studio for the official Macro Deck Client app.**  
+**Free, open-source native macOS bridge, visual deck studio, and native Android touch client.**  
 Turn a repurposed **Echo Show 5 (LineageOS)**, Android tablet, iPad, or phone into a fast, customizable macOS Stream Deck—on **both Intel (`x64`) and Apple Silicon (`arm64`) Macs**.
 
 Created by **Patrick Matthews** at **[Affinity Smart AI (ASAI)](https://affinitysmartai.co.uk)**.
@@ -14,13 +14,14 @@ Created by **Patrick Matthews** at **[Affinity Smart AI (ASAI)](https://affinity
 
 ## Downloads
 
-Grab the ready-to-install macOS `.dmg` from **[GitHub Releases](https://github.com/affinity-ops/mac-deck-studio/releases/latest)**:
+Grab the ready-to-install macOS `.dmg` and Android APKs from **[GitHub Releases](https://github.com/affinity-ops/mac-deck-studio/releases/latest)** (or straight from this repo's `android-client/` and `android-voice/` folders):
 
 | Platform / Download | File |
 |---|---|
-| **Intel Mac (`x64` · macOS 11+)** | [`Mac-Deck-Studio-1.7.3-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.7.3/Mac-Deck-Studio-1.7.3-x64.dmg) |
-| **Apple Silicon (`arm64` · M1–M4 · macOS 11+)** | [`Mac-Deck-Studio-1.7.3-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.7.3/Mac-Deck-Studio-1.7.3-arm64.dmg) |
-| **Echo Show 5 / Android Voice Satellite (Optional)** | [`MacDeckVoice.apk`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.7.3/MacDeckVoice.apk) |
+| **Intel Mac (`x64` · macOS 11+)** | [`Mac-Deck-Studio-1.8.0-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.8.0/Mac-Deck-Studio-1.8.0-x64.dmg) |
+| **Apple Silicon (`arm64` · M1–M4 · macOS 11+)** | [`Mac-Deck-Studio-1.8.0-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.8.0/Mac-Deck-Studio-1.8.0-arm64.dmg) |
+| **Echo Show 5 / Android Native Touch Deck Client** | [`MacDeckClient.apk`](android-client/MacDeckClient.apk) |
+| **Echo Show 5 / Android Voice Satellite (Optional)** | [`MacDeckVoice.apk`](android-voice/MacDeckVoice.apk) |
 
 See [CHANGELOG.md](CHANGELOG.md) for the full version history.
 
@@ -44,7 +45,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the full version history.
 Macro Deck's official desktop builds ship for Apple Silicon (`aarch64`), leaving Intel Macs without a prebuilt macOS server. **Mac Deck Studio** implements the official **Macro Deck Client Protocol 2** directly in a lightweight, standalone macOS app with zero third-party runtime dependencies—so any **unmodified Macro Deck Client** on Android, iOS, or a LineageOS Echo Show 5 connects straight to your Mac over Wi-Fi.
 
 ### Key Features
-- **Works with the stock Macro Deck Client app** — no custom Android APK required.
+- **First-party native Android Touch Client (`MacDeckClient.apk`, 36 KB)** — zero WebView bloat, full-screen immersive landscape mode, Keep Screen Awake, automatic USB Direct (`127.0.0.1:8191`) + Wi-Fi failover, one-tap **Find Mac on Wi-Fi** discovery, and instant auto-reconnect. *(Also remains 100% compatible with Macro Deck Protocol 2 clients on iOS/Android.)*
 - **Automatic real macOS app icons & custom images** — scans `/Applications` and `/System/Applications` (including Adobe subfolders & Cryptex apps like Safari), renders crisp 240×240 tiles via macOS AppKit (`NSWorkspace` + SF Symbols), and lets you upload custom `PNG` / `JPG` / `WebP` logos for any tile.
 - **Hands-Free Echo Show 5 Voice Assistant & Custom Wake Word ("Hey Echo")** — talk directly to your Echo Show 5's built-in far-field mic and hear warm neural British replies (offline **Piper ONNX** `Cori HD` / `Alba`, plus optional OpenAI or ElevenLabs TTS, with a live **Reply Voice Speed** slider!) straight out of the Echo Show 5 speaker via the lightweight `MacDeckVoice.apk` companion. Uses 100% offline **Vosk** (or Apple's on-device `SFSpeechRecognizer`) with customizable wake words, natural polite phrasing (`"Hey Echo, please open Safari"`), and fuzzy tile/app matching.
 - **Wi-Fi + USB Direct Mode (`127.0.0.1` via automatic `adb reverse`)** — works 100% wirelessly over Wi-Fi (with automatic IP rebinding when your Mac changes networks), *or* plug in a USB cable and connect Macro Deck Client to `127.0.0.1:8191` for `<1 ms` wired reliability that survives Wi-Fi switches, Guest networks, VPNs, and offline use.
@@ -69,16 +70,15 @@ Macro Deck's official desktop builds ship for Apple Silicon (`aarch64`), leaving
    Right-click **Mac Deck Studio.app** in Applications → **Open** → click **Open** *(or run `xattr -cr "/Applications/Mac Deck Studio.app"` once in Terminal)*.
 3. Note the **IP address and port** shown in the bottom-left corner of Mac Deck Studio (for example `192.168.1.50:8191`).
 
-### 2. Connect Your Echo Show 5 / Android / iOS Device
-1. Install the official **Macro Deck Client** app on your device (from Google Play, App Store, or [Macro-Deck-Client-App Releases](https://github.com/Macro-Deck-App/Macro-Deck-Client-App/releases)).
-2. Make sure your Mac and device are on the **same non-isolated Wi-Fi network** (Guest Wi-Fi networks with Client/AP Isolation block LAN connections).
-3. In the Macro Deck app:
-   - Tap **Add Connection** → **Manual Setup**
-   - **Name:** `My Mac`
-   - **IP Address / Hostname:** your Mac's IP (shown in Mac Deck Studio)
-   - **Port:** `8191`
-   - **Use SSL:** **OFF**
-   - Tap **Confirm**, then tap your Mac to connect!
+### 2. Connect Your Echo Show 5 / Android Device (Native Mac Deck Client — Recommended)
+1. Install **`MacDeckClient.apk`** ([`android-client/MacDeckClient.apk`](android-client/MacDeckClient.apk)) on your Echo Show 5 or Android device:
+   ```bash
+   adb install -r android-client/MacDeckClient.apk
+   adb shell am start -n uk.co.affinitysmartai.macdeckclient/.MainActivity
+   ```
+2. **USB Direct (automatic):** Leave USB plugged in and **Mac Deck** connects straight to `127.0.0.1:8191` automatically (`● USB` pill in the top-right corner).
+3. **Wi-Fi:** Make sure your Mac and device are on the **same non-isolated Wi-Fi network**, then tap **Find Mac on Wi-Fi** (or tap the top-right status pill → **Settings**) to auto-discover your Mac's IP and connect (`● Wi-Fi`).
+4. *(iOS / fallback)* Any Macro Deck Protocol 2 client can also connect manually to `<your-mac-ip>:8191` with **Use SSL: OFF**.
 
 ### 3. Customize Your Deck
 - Click any tile (or empty **`+`** slot) to assign a **Mac App**, **Website URL**, **Media / System Control**, or **Page Switcher**.

@@ -5,6 +5,22 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.8.0] — 2026-12-03
+
+### Added
+- **Native First-Party Android Touch Deck Client (`android-client/MacDeckClient.apk`):**
+  - Built a standalone, zero-dependency **36 KB** native Android client (`uk.co.affinitysmartai.macdeckclient`) tailored for repurposed **Echo Show 5 (LineageOS)** devices and Android tablets — completely replacing the unmaintained 6.8 MB WebView-based third-party Macro Deck Client.
+  - **Automatic USB Direct + Wi-Fi Failover:** Connects automatically to `127.0.0.1:8191` over USB (`adb reverse`) first and falls back seamlessly to your Mac's Wi-Fi IP with 8 s WebSocket Ping/Pong keepalives and instant auto-reconnect.
+  - **One-Tap Wi-Fi Auto-Discovery (`Find Mac on Wi-Fi`):** Concurrently scans your local subnet's `/ping` endpoint to locate Mac Deck Studio automatically, with clear on-screen diagnostics for `403` IP allowlist or pairing token rejections.
+  - **Echo Show 5 Kiosk Polish:** Full-screen immersive landscape mode, **Keep Screen Awake** toggle, hardware-clipped 1:1 rounded square tiles (`LruCache` off-main-thread JPEG decoding for zero-jank live Clock/Volume/Now Playing/Mac Stats updates), tactile press feedback, and long-press on any tile (or empty slot) for **All Pages**.
+  - Keeps `MacDeckVoice.apk` cleanly separate so background voice control runs independently.
+
+### Fixed
+- **ADB Cold-Start Crash Loop on USB Direct Mode (`src/bridge-server.js`):**
+  - Increased the `adb devices` poll timeout from `3000 ms` to `10000 ms` (and `adb reverse` from `3000 ms` to `6000 ms`) so `adb` 35.x's ~3.01 s USB daemon cold-start wait is never prematurely killed (`error writing ACK to fd 4: Broken pipe`), keeping `adb reverse` (`8191` / `8192`) rock-solid after reboots.
+
+---
+
 ## [1.7.3] — 2026-12-02
 
 ### Improved

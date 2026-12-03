@@ -5,3 +5,6 @@ dist/
 android-voice/build/
 android-voice/*.keystore
 android-voice/*.idsig
+android-client/build/
+android-client/*.keystore
+android-client/*.idsig

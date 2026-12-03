@@ -2091,7 +2091,7 @@ class MacroDeckBridgeServer {
     this._pollingUsb = true;
     try {
       const serials = await new Promise((resolve) => {
-        execFile(this.adbPath, ["devices"], { timeout: 3000 }, (err, stdout) => {
+        execFile(this.adbPath, ["devices"], { timeout: 10000 }, (err, stdout) => {
           if (err || !stdout) {
             resolve([]);
             return;
@@ -2122,12 +2122,12 @@ class MacroDeckBridgeServer {
       for (const serial of serials) {
         if (force || !this._reversedSerials.has(serial)) {
           const ok = await new Promise((resolve) => {
-            execFile(this.adbPath, ["-s", serial, "reverse", portSpec, portSpec], { timeout: 3000 }, (err) => {
+            execFile(this.adbPath, ["-s", serial, "reverse", portSpec, portSpec], { timeout: 6000 }, (err) => {
               if (err) {
                 resolve(false);
                 return;
               }
-              execFile(this.adbPath, ["-s", serial, "reverse", voicePortSpec, voicePortSpec], { timeout: 3000 }, () => {
+              execFile(this.adbPath, ["-s", serial, "reverse", voicePortSpec, voicePortSpec], { timeout: 6000 }, () => {
                 resolve(true);
               });
             });
