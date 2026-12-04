@@ -482,12 +482,60 @@ select:focus-visible {
 }
 
 .echo-screen {
+  position: relative;
+  overflow: hidden;
   flex: 1;
-  background: #000000;
+  background: #090b0f;
   border-radius: 14px;
   padding: 12px;
   border: 1px solid rgba(255, 255, 255, 0.06);
   display: flex;
+  transition: background 0.35s ease;
+}
+
+.echo-screen.theme-obsidian {
+  background: #090b0f;
+}
+
+.echo-screen.theme-midnight {
+  background: linear-gradient(145deg, #0b132b 0%, #111936 52%, #080d1a 100%);
+}
+
+.echo-screen.theme-carbon {
+  background:
+    radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.055) 1px, transparent 0) 0 0 / 16px 16px,
+    linear-gradient(160deg, #151820 0%, #0b0d12 100%);
+}
+
+.echo-screen.theme-aurora {
+  background:
+    radial-gradient(ellipse at 18% 12%, rgba(10, 132, 255, 0.28), transparent 55%),
+    radial-gradient(ellipse at 85% 88%, rgba(124, 58, 237, 0.28), transparent 55%),
+    #090b12;
+}
+
+.echo-voice-glow {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  bottom: 0;
+  height: 4px;
+  border-radius: 4px 4px 0 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease, background 0.25s ease, box-shadow 0.25s ease;
+}
+
+.echo-voice-glow.awake {
+  opacity: 1;
+  background: linear-gradient(90deg, transparent, #00d2ff 25%, #38bdf8 50%, #00d2ff 75%, transparent);
+  box-shadow: 0 0 14px 3px rgba(0, 210, 255, 0.7);
+}
+
+.echo-voice-glow.speaking {
+  opacity: 1;
+  background: linear-gradient(90deg, transparent, #22c55e 25%, #0ea5e9 50%, #22c55e 75%, transparent);
+  box-shadow: 0 0 14px 3px rgba(34, 197, 94, 0.7);
 }
 
 .deck-grid {

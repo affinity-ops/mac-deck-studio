@@ -57,10 +57,15 @@ const LIVE_WIDGETS_META = [
   { widget: "clock", label: "Clock", color: "#1E293B", symbol: "clock.fill", description: "Live time & date (tap to refresh)" },
   { widget: "volume", label: "Volume", color: "#16A34A", symbol: "speaker.wave.3.fill", description: "Live volume % & mute state (tap to mute/unmute)" },
   { widget: "now_playing", label: "Now Playing", color: "#1DB954", symbol: "music.note", description: "Live Spotify / Apple Music track (tap to play/pause)" },
-  { widget: "system_stats", label: "Mac Stats", color: "#2563EB", symbol: "cpu", description: "Live CPU & RAM usage (tap for Activity Monitor)" }
+  { widget: "system_stats", label: "Mac Stats", color: "#2563EB", symbol: "cpu", description: "Live CPU & RAM usage (tap for Activity Monitor)" },
+  { widget: "mic_mute", label: "Mac Mic", color: "#0F766E", symbol: "mic.fill", description: "Live Mac microphone mute state (tap to mute/unmute)" },
+  { widget: "ollama_status", label: "Ollama AI", color: "#7C3AED", symbol: "sparkles", description: "Live local Ollama AI status & model count (tap to open)" },
+  { widget: "dnd_status", label: "Focus / DND", color: "#4F46E5", symbol: "moon.fill", description: "Live Focus / Do Not Disturb indicator (tap to toggle)" },
+  { widget: "weather", label: "Weather", color: "#0284C7", symbol: "cloud.sun.fill", description: "Live local temperature & conditions (tap to refresh)" }
 ];
 
 const ALLOWED_LIVE_WIDGETS = new Set(LIVE_WIDGETS_META.map((w) => w.widget));
+const ALLOWED_DECK_THEMES = new Set(["obsidian", "midnight", "carbon", "aurora"]);
 
 const PAGE_MENU_COLORS = [
   "#0F766E", "#7C3AED", "#4F46E5", "#0A84FF",
@@ -93,9 +98,17 @@ const MEDIA_ACTIONS_META = [
   { cmd: "mission_control", label: "Mission Control", symbol: "rectangle.3.group.fill", color: "#2563EB" },
   { cmd: "screenshot", label: "Screenshot Tool", symbol: "camera.fill", color: "#0284C7" },
   { cmd: "sleep_display", label: "Sleep Display", symbol: "moon.fill", color: "#1E293B" },
+  { cmd: "ambient_clock", label: "Ambient Clock", symbol: "clock.fill", color: "#1E293B" },
   { cmd: "voice_listen", label: "Push to Talk", symbol: "mic.fill", color: "#0A84FF" },
   { cmd: "voice_pause", label: "Pause Mic", symbol: "mic.slash.fill", color: "#D97706" },
-  { cmd: "voice_stop", label: "Stop Speaking", symbol: "stop.circle.fill", color: "#DC2626" }
+  { cmd: "voice_stop", label: "Stop Speaking", symbol: "stop.circle.fill", color: "#DC2626" },
+  { cmd: "sound_echo_chime", label: "Sound: Echo Chime", symbol: "bell.fill", color: "#5B4CE2" },
+  { cmd: "sound_glass", label: "Sound: Glass", symbol: "waveform", color: "#0284C7" },
+  { cmd: "sound_hero", label: "Sound: Hero", symbol: "waveform", color: "#16A34A" },
+  { cmd: "sound_ping", label: "Sound: Ping", symbol: "waveform", color: "#0F766E" },
+  { cmd: "sound_pop", label: "Sound: Pop", symbol: "waveform", color: "#D97706" },
+  { cmd: "sound_funk", label: "Sound: Funk", symbol: "waveform", color: "#7C3AED" },
+  { cmd: "sound_submarine", label: "Sound: Submarine", symbol: "waveform", color: "#334155" }
 ];
 
 const CURATED_SYMBOLS = [
@@ -172,9 +185,17 @@ const MEDIA_COMMANDS = {
   mission_control: ["/usr/bin/open", ["-a", "/System/Applications/Mission Control.app"]],
   screenshot: ["/usr/bin/open", ["-a", "/System/Applications/Utilities/Screenshot.app"]],
   sleep_display: ["/usr/bin/pmset", ["displaysleepnow"]],
+  ambient_clock: null,
   voice_listen: null,
   voice_pause: null,
-  voice_stop: null
+  voice_stop: null,
+  sound_echo_chime: null,
+  sound_glass: ["/usr/bin/afplay", ["/System/Library/Sounds/Glass.aiff"]],
+  sound_hero: ["/usr/bin/afplay", ["/System/Library/Sounds/Hero.aiff"]],
+  sound_ping: ["/usr/bin/afplay", ["/System/Library/Sounds/Ping.aiff"]],
+  sound_pop: ["/usr/bin/afplay", ["/System/Library/Sounds/Pop.aiff"]],
+  sound_funk: ["/usr/bin/afplay", ["/System/Library/Sounds/Funk.aiff"]],
+  sound_submarine: ["/usr/bin/afplay", ["/System/Library/Sounds/Submarine.aiff"]]
 };
 
 class RateLimiter {
@@ -800,7 +821,17 @@ class MacroDeckBridgeServer {
     this.onVoiceTrigger = options.onVoiceTrigger || (() => {});
     this.onVoicePauseToggle = options.onVoicePauseToggle || (() => {});
     this.onVoiceStopSpeaking = options.onVoiceStopSpeaking || (() => {});
+    this.onVoiceDismissTimer = options.onVoiceDismissTimer || (() => {});
+    this.onEchoChime = options.onEchoChime || (() => {});
+    this.getVoiceSnapshot = options.getVoiceSnapshot || (() => null);
     this.onNetworkChange = options.onNetworkChange || (() => {});
+    this.clientApkPath = options.clientApkPath || null;
+    this.clientApkVersion = options.clientApkVersion || "2.0.0";
+    this._bonjourProc = null;
+    this._savedMicVolume = 80;
+    this._weatherFetchedAt = 0;
+    this._cachedGeo = null;
+    this._lastAmbientTick = 0;
 
     fs.mkdirSync(this.dataDir, { recursive: true });
     this.customIconsDir = path.join(this.dataDir, "custom_icons");
@@ -837,10 +868,19 @@ class MacroDeckBridgeServer {
       dateStr: "",
       volume: 50,
       muted: false,
+      micMuted: false,
+      micVolume: 80,
       playing: false,
       track: "",
+      artist: "",
       cpuPct: 0,
-      ramPct: 0
+      ramPct: 0,
+      ollamaOnline: false,
+      ollamaModels: 0,
+      dndActive: false,
+      weatherTemp: "",
+      weatherDesc: "",
+      weatherCity: ""
     };
     this._liveTimer = null;
     this._appWatchTimer = null;
@@ -899,6 +939,102 @@ class MacroDeckBridgeServer {
     });
   }
 
+  _probeMacMic() {
+    return new Promise((resolve) => {
+      execFile(
+        "/usr/bin/osascript",
+        ["-e", "input volume of (get volume settings)"],
+        { timeout: 2000 },
+        (err, stdout) => {
+          if (err || !stdout) {
+            resolve(null);
+            return;
+          }
+          const vol = Math.max(0, Math.min(100, Number.parseInt(stdout.trim(), 10) || 0));
+          resolve({ micVolume: vol, micMuted: vol === 0 });
+        }
+      );
+    });
+  }
+
+  async _probeOllama() {
+    try {
+      const resp = await fetch("http://127.0.0.1:11434/api/tags", { signal: AbortSignal.timeout(1500) });
+      if (!resp.ok) return { online: false, models: 0 };
+      const data = await resp.json();
+      const count = Array.isArray(data && data.models) ? data.models.length : 0;
+      return { online: true, models: count };
+    } catch (_e) {
+      return { online: false, models: 0 };
+    }
+  }
+
+  _probeDnd() {
+    return new Promise((resolve) => {
+      execFile(
+        "/usr/bin/defaults",
+        ["read", "com.apple.controlcenter", "NSStatusItem Visible FocusModes"],
+        { timeout: 1500 },
+        (err, stdout) => {
+          if (err || !stdout) {
+            resolve(false);
+            return;
+          }
+          resolve(stdout.trim() === "1");
+        }
+      );
+    });
+  }
+
+  async _probeWeather(force = false) {
+    const now = Date.now();
+    if (!force && this._weatherFetchedAt && (now - this._weatherFetchedAt) < 15 * 60 * 1000 && this.liveState.weatherTemp) {
+      return;
+    }
+    try {
+      if (!this._cachedGeo || (now - this._cachedGeo.fetchedAt) > 6 * 60 * 60 * 1000) {
+        for (const u of ["https://ipwho.is/", "https://ipapi.co/json/"]) {
+          try {
+            const gr = await fetch(u, { signal: AbortSignal.timeout(3000) });
+            if (!gr.ok) continue;
+            const d = await gr.json();
+            const lat = Number(d && d.latitude);
+            const lon = Number(d && d.longitude);
+            const city = String((d && d.city) || "").trim();
+            if (Number.isFinite(lat) && Number.isFinite(lon) && city) {
+              this._cachedGeo = { city, lat, lon, fetchedAt: now };
+              break;
+            }
+          } catch (_e) { /* next */ }
+        }
+        if (!this._cachedGeo) {
+          this._cachedGeo = { city: "London", lat: 51.5072, lon: -0.1276, fetchedAt: now };
+        }
+      }
+      const loc = this._cachedGeo;
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(loc.lat)}&longitude=${encodeURIComponent(loc.lon)}&current=temperature_2m,weather_code&timezone=auto`;
+      const resp = await fetch(url, { signal: AbortSignal.timeout(4000) });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const cur = data && data.current;
+      if (!cur) return;
+      const temp = Math.round(Number(cur.temperature_2m));
+      const code = Number(cur.weather_code);
+      const descMap = {
+        0: "Clear", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
+        45: "Foggy", 48: "Fog", 51: "Light drizzle", 53: "Drizzle", 55: "Drizzle",
+        61: "Light rain", 63: "Rain", 65: "Heavy rain", 71: "Light snow",
+        73: "Snow", 80: "Showers", 81: "Showers", 82: "Heavy showers", 95: "Storm"
+      };
+      this.liveState.weatherTemp = `${temp}°C`;
+      this.liveState.weatherDesc = descMap[code] || "Mixed";
+      this.liveState.weatherCity = loc.city;
+      this._weatherFetchedAt = now;
+    } catch (_e) {
+      // Keep last cached weather
+    }
+  }
+
   _probeNowPlaying() {
     return new Promise((resolve) => {
       const script =
@@ -906,32 +1042,37 @@ class MacroDeckBridgeServer {
         '  tell application "Spotify"\n' +
         '    set st to (player state as string)\n' +
         '    set nm to ""\n' +
+        '    set ar to ""\n' +
         '    try\n' +
         '      set nm to (name of current track as string)\n' +
+        '      set ar to (artist of current track as string)\n' +
         '    end try\n' +
-        '    return st & "|" & nm\n' +
+        '    return st & "|" & nm & "|" & ar\n' +
         '  end tell\n' +
         'else if application "Music" is running then\n' +
         '  tell application "Music"\n' +
         '    set st to (player state as string)\n' +
         '    set nm to ""\n' +
+        '    set ar to ""\n' +
         '    try\n' +
         '      set nm to (name of current track as string)\n' +
+        '      set ar to (artist of current track as string)\n' +
         '    end try\n' +
-        '    return st & "|" & nm\n' +
+        '    return st & "|" & nm & "|" & ar\n' +
         '  end tell\n' +
         'else\n' +
-        '  return "stopped|"\n' +
+        '  return "stopped||"\n' +
         'end if';
       execFile("/usr/bin/osascript", ["-e", script], { timeout: 2500 }, (err, stdout) => {
         if (err || !stdout) {
-          resolve({ playing: false, track: "" });
+          resolve({ playing: false, track: "", artist: "" });
           return;
         }
-        const idx = stdout.indexOf("|");
-        const st = (idx >= 0 ? stdout.slice(0, idx) : stdout).trim().toLowerCase();
-        const track = (idx >= 0 ? stdout.slice(idx + 1) : "").trim();
-        resolve({ playing: st === "playing", track });
+        const parts = stdout.trim().split("|");
+        const st = (parts[0] || "").trim().toLowerCase();
+        const track = (parts[1] || "").trim();
+        const artist = (parts[2] || "").trim();
+        resolve({ playing: st === "playing", track, artist });
       });
     });
   }
@@ -992,7 +1133,27 @@ class MacroDeckBridgeServer {
       if (np) {
         this.liveState.playing = np.playing;
         this.liveState.track = np.track;
+        this.liveState.artist = np.artist || "";
       }
+    }
+    if (neededWidgets.has("mic_mute")) {
+      const mic = await this._probeMacMic();
+      if (mic) {
+        this.liveState.micMuted = mic.micMuted;
+        this.liveState.micVolume = mic.micVolume;
+        if (mic.micVolume > 0) this._savedMicVolume = mic.micVolume;
+      }
+    }
+    if (neededWidgets.has("ollama_status")) {
+      const ol = await this._probeOllama();
+      this.liveState.ollamaOnline = ol.online;
+      this.liveState.ollamaModels = ol.models;
+    }
+    if (neededWidgets.has("dnd_status")) {
+      this.liveState.dndActive = await this._probeDnd();
+    }
+    if (neededWidgets.has("weather")) {
+      await this._probeWeather(false);
     }
   }
 
@@ -1047,6 +1208,54 @@ class MacroDeckBridgeServer {
         subText: "RAM " + this.liveState.ramPct + "%"
       };
     }
+    if (widget === "mic_mute") {
+      if (this.liveState.micMuted) {
+        return {
+          label: "Mic Muted",
+          color: "#B91C1C",
+          bigText: "MUTED",
+          subText: "Tap to unmute"
+        };
+      }
+      return {
+        label: btn.label || "Mac Mic",
+        color: btn.color || "#0F766E",
+        bigText: "LIVE",
+        subText: "Input " + this.liveState.micVolume + "%"
+      };
+    }
+    if (widget === "ollama_status") {
+      if (this.liveState.ollamaOnline) {
+        return {
+          label: btn.label || "Ollama AI",
+          color: "#16A34A",
+          bigText: "ON",
+          subText: this.liveState.ollamaModels + " model" + (this.liveState.ollamaModels === 1 ? "" : "s")
+        };
+      }
+      return {
+        label: btn.label || "Ollama AI",
+        color: "#334155",
+        bigText: "OFF",
+        subText: "Tap to open"
+      };
+    }
+    if (widget === "dnd_status") {
+      return {
+        label: btn.label || "Focus",
+        color: this.liveState.dndActive ? "#7C3AED" : "#334155",
+        bigText: this.liveState.dndActive ? "DND" : "OFF",
+        subText: this.liveState.dndActive ? "Active" : "Notifications On"
+      };
+    }
+    if (widget === "weather") {
+      return {
+        label: this.liveState.weatherCity || btn.label || "Weather",
+        color: btn.color || "#0284C7",
+        bigText: this.liveState.weatherTemp || "--°C",
+        subText: this.liveState.weatherDesc || "Tap to update"
+      };
+    }
     return null;
   }
 
@@ -1097,12 +1306,16 @@ class MacroDeckBridgeServer {
       try {
         const s = JSON.parse(fs.readFileSync(this.settingsPath, "utf8"));
         if (s && typeof s === "object") {
+          const theme = ALLOWED_DECK_THEMES.has(s.deckTheme) ? s.deckTheme : "obsidian";
+          const amb = Number.parseInt(s.ambientTimeoutSec, 10);
           return {
             port: Number.parseInt(s.port, 10) || 8191,
             allowedIps: Array.isArray(s.allowedIps) ? s.allowedIps.filter((ip) => IPV4_RE.test(ip)) : [],
             allowPrivateLan: Boolean(s.allowPrivateLan),
             autoPairAllowedIp: s.autoPairAllowedIp !== false,
-            usbDirectMode: s.usbDirectMode !== false
+            usbDirectMode: s.usbDirectMode !== false,
+            deckTheme: theme,
+            ambientTimeoutSec: Number.isFinite(amb) && amb >= 0 && amb <= 3600 ? amb : 300
           };
         }
       } catch (_e) {
@@ -1114,7 +1327,9 @@ class MacroDeckBridgeServer {
       allowedIps: defaultEchoIp ? [defaultEchoIp] : [],
       allowPrivateLan: !defaultEchoIp,
       autoPairAllowedIp: true,
-      usbDirectMode: true
+      usbDirectMode: true,
+      deckTheme: "obsidian",
+      ambientTimeoutSec: 300
     };
     fs.writeFileSync(this.settingsPath, JSON.stringify(defaults, null, 2) + "\n", { mode: 0o600 });
     return defaults;
@@ -1333,12 +1548,22 @@ class MacroDeckBridgeServer {
     }
     const portChanged = port !== this.settings.port;
     const usbToggled = Boolean(nextSettings.usbDirectMode !== false) !== Boolean(this.settings.usbDirectMode);
+    const deckTheme = ALLOWED_DECK_THEMES.has(nextSettings.deckTheme)
+      ? nextSettings.deckTheme
+      : (this.settings.deckTheme || "obsidian");
+    const parsedAmb = Number.parseInt(nextSettings.ambientTimeoutSec, 10);
+    const ambientTimeoutSec = Number.isFinite(parsedAmb) && parsedAmb >= 0 && parsedAmb <= 3600
+      ? parsedAmb
+      : (this.settings.ambientTimeoutSec ?? 300);
+    const appearanceChanged = deckTheme !== this.settings.deckTheme || ambientTimeoutSec !== this.settings.ambientTimeoutSec;
     this.settings = {
       port,
       allowedIps,
       allowPrivateLan: Boolean(nextSettings.allowPrivateLan),
       autoPairAllowedIp: nextSettings.autoPairAllowedIp !== false,
-      usbDirectMode: nextSettings.usbDirectMode !== false
+      usbDirectMode: nextSettings.usbDirectMode !== false,
+      deckTheme,
+      ambientTimeoutSec
     };
     fs.writeFileSync(this.settingsPath, JSON.stringify(this.settings, null, 2) + "\n", { mode: 0o600 });
     if (portChanged) {
@@ -1351,6 +1576,9 @@ class MacroDeckBridgeServer {
       } else {
         this.usbDevices = [];
       }
+    }
+    if (appearanceChanged && !portChanged) {
+      this.broadcastDeckUpdate();
     }
     this.onChange();
     return this.settings;
@@ -1384,6 +1612,10 @@ class MacroDeckBridgeServer {
       allowedIps: [...this.settings.allowedIps],
       adbAvailable: Boolean(this.adbPath),
       usbDirectMode: Boolean(this.settings.usbDirectMode),
+      deckTheme: this.settings.deckTheme || "obsidian",
+      ambientTimeoutSec: this.settings.ambientTimeoutSec ?? 300,
+      clientApkVersion: this.clientApkVersion,
+      clientApkAvailable: Boolean(this.clientApkPath && fs.existsSync(this.clientApkPath)),
       usbDevices: [...this.usbDevices],
       connectedClients: Array.from(this.activeClients).map((c) => ({
         ip: c.peerIp,
@@ -1394,35 +1626,143 @@ class MacroDeckBridgeServer {
     };
   }
 
-  _buildConfigMessage() {
+  _buildConfigMessage(currentPage = null) {
     const g = this.config.grid;
+    const pageNames = Object.keys(this.config.pages || {});
     return {
       Method: "GET_CONFIG",
       Rows: g.rows,
       Columns: g.columns,
       ButtonSpacing: g.button_spacing,
       ButtonRadius: g.button_radius,
-      ButtonBackground: g.button_background
+      ButtonBackground: g.button_background,
+      Theme: this.settings.deckTheme || "obsidian",
+      AmbientTimeoutSec: this.settings.ambientTimeoutSec ?? 300,
+      Pages: pageNames,
+      CurrentPage: currentPage || this.config.default_page,
+      MachineName: this.machineName,
+      ClientApkVersion: this.clientApkVersion,
+      ClientApkAvailable: Boolean(this.clientApkPath && fs.existsSync(this.clientApkPath))
     };
   }
 
   _buildButtonsMessage(pageName) {
-    const buttons = pageName === PAGES_MENU_ID
+    const pageNames = Object.keys(this.config.pages || {});
+    const resolvedPage = pageName === PAGES_MENU_ID
+      ? PAGES_MENU_ID
+      : (this.config.pages[pageName] ? pageName : this.config.default_page);
+    const buttons = resolvedPage === PAGES_MENU_ID
       ? this._virtualPagesButtons()
-      : (this.config.pages[pageName] || this.config.pages[this.config.default_page] || []);
+      : (this.config.pages[resolvedPage] || []);
+    const pageIndex = resolvedPage === PAGES_MENU_ID ? -1 : pageNames.indexOf(resolvedPage);
     return {
       Method: "GET_BUTTONS",
+      CurrentPage: resolvedPage,
+      Pages: pageNames,
+      PageIndex: pageIndex,
+      TotalPages: pageNames.length,
       Buttons: buttons.map((btn) => {
         const liveSpec = btn.action && btn.action.type === "live" ? this._getLiveTileSpec(btn) : null;
+        const repeatable = Boolean(
+          btn.action && btn.action.type === "media" &&
+          (btn.action.cmd === "vol_up" || btn.action.cmd === "vol_down")
+        );
         return {
           Position_X: btn.col,
           Position_Y: btn.row,
           BackgroundColorHex: liveSpec ? liveSpec.color : btn.color,
           IconBase64: this._getTileBase64(btn),
-          LabelBase64: null
+          LabelBase64: null,
+          Repeatable: repeatable
         };
       })
     };
+  }
+
+  _buildAmbientMessage() {
+    const voiceSnap = this.getVoiceSnapshot ? this.getVoiceSnapshot() : null;
+    const weatherText = this.liveState.weatherTemp
+      ? `${this.liveState.weatherTemp} · ${this.liveState.weatherDesc || ""}`.trim()
+      : "";
+    return {
+      Method: "AMBIENT_STATE",
+      Time: this.liveState.timeStr || "",
+      Date: this.liveState.dateStr || "",
+      Volume: this.liveState.volume,
+      Muted: Boolean(this.liveState.muted),
+      Playing: Boolean(this.liveState.playing),
+      Track: this.liveState.track || "",
+      Artist: this.liveState.artist || "",
+      Weather: weatherText,
+      WeatherCity: this.liveState.weatherCity || "",
+      CpuPct: this.liveState.cpuPct,
+      RamPct: this.liveState.ramPct,
+      FrontApp: this._lastFrontApp || "",
+      Timers: (voiceSnap && Array.isArray(voiceSnap.timers)) ? voiceSnap.timers : []
+    };
+  }
+
+  broadcastVoiceState(voicePayload) {
+    if (!voicePayload || this.activeClients.size === 0) return;
+    const msg = {
+      Method: "VOICE_STATE",
+      State: String(voicePayload.state || "off"),
+      Paused: Boolean(voicePayload.paused),
+      Heard: String(voicePayload.lastHeard || "").slice(0, 140),
+      Reply: String(voicePayload.lastReply || "").slice(0, 180),
+      Timers: Array.isArray(voicePayload.timers) ? voicePayload.timers : [],
+      TimerRinging: voicePayload.timerRinging || null
+    };
+    for (const client of Array.from(this.activeClients)) {
+      try {
+        this._sendWsJson(client.socket, msg);
+      } catch (_e) {
+        this.activeClients.delete(client);
+      }
+    }
+  }
+
+  broadcastToast(message, isError = false) {
+    if (!message || this.activeClients.size === 0) return;
+    const msg = {
+      Method: "TOAST",
+      Message: String(message).slice(0, 120),
+      IsError: Boolean(isError)
+    };
+    for (const client of Array.from(this.activeClients)) {
+      try {
+        this._sendWsJson(client.socket, msg);
+      } catch (_e) {
+        this.activeClients.delete(client);
+      }
+    }
+  }
+
+  broadcastEnterAmbient() {
+    let sent = 0;
+    const ambient = this._buildAmbientMessage();
+    for (const client of Array.from(this.activeClients)) {
+      try {
+        this._sendWsJson(client.socket, ambient);
+        this._sendWsJson(client.socket, { Method: "ENTER_AMBIENT" });
+        sent += 1;
+      } catch (_e) {
+        this.activeClients.delete(client);
+      }
+    }
+    return sent;
+  }
+
+  broadcastAmbientState() {
+    if (this.activeClients.size === 0) return;
+    const msg = this._buildAmbientMessage();
+    for (const client of Array.from(this.activeClients)) {
+      try {
+        this._sendWsJson(client.socket, msg);
+      } catch (_e) {
+        this.activeClients.delete(client);
+      }
+    }
   }
 
   _sendWsJson(socket, obj) {
@@ -1441,7 +1781,7 @@ class MacroDeckBridgeServer {
         client.currentPage = this.config.default_page;
       }
       try {
-        this._sendWsJson(client.socket, this._buildConfigMessage());
+        this._sendWsJson(client.socket, this._buildConfigMessage(client.currentPage));
         this._sendWsJson(client.socket, this._buildButtonsMessage(client.currentPage));
         sent += 1;
       } catch (_e) {
@@ -1595,6 +1935,42 @@ class MacroDeckBridgeServer {
       execFile("/usr/bin/open", ["-a", "/System/Applications/Utilities/Activity Monitor.app"], () => {});
       return { ok: true, label: "Opened Activity Monitor" };
     }
+    if (widget === "mic_mute") {
+      const nextVol = this.liveState.micMuted ? Math.max(25, this._savedMicVolume || 80) : 0;
+      await new Promise((r) => {
+        execFile("/usr/bin/osascript", ["-e", `set volume input volume ${nextVol}`], () => r());
+      });
+      this.liveState.micMuted = nextVol === 0;
+      this.liveState.micVolume = nextVol;
+      setTimeout(() => this._tickLiveWidgets(true), 180);
+      return { ok: true, label: nextVol === 0 ? "Mac Mic Muted" : "Mac Mic Unmuted" };
+    }
+    if (widget === "ollama_status") {
+      const appPath = resolveAppPath("Ollama");
+      if (appPath) {
+        execFile("/usr/bin/open", ["-a", appPath], () => {});
+        setTimeout(() => this._tickLiveWidgets(true), 1500);
+        return { ok: true, label: "Opened Ollama" };
+      }
+      await this._tickLiveWidgets(true);
+      return { ok: true, label: this.liveState.ollamaOnline ? "Ollama Online" : "Ollama Offline" };
+    }
+    if (widget === "dnd_status") {
+      const avail = await listMacShortcuts();
+      const dndShortcut = avail.find((n) => /do not disturb|focus/i.test(n));
+      if (dndShortcut) {
+        execFile("/usr/bin/shortcuts", ["run", dndShortcut], () => {});
+        setTimeout(() => this._tickLiveWidgets(true), 600);
+        return { ok: true, label: `Ran ${dndShortcut}` };
+      }
+      await this._tickLiveWidgets(true);
+      return { ok: true, label: this.liveState.dndActive ? "Focus Active" : "Focus Off" };
+    }
+    if (widget === "weather") {
+      await this._probeWeather(true);
+      await this._tickLiveWidgets(true);
+      return { ok: true, label: this.liveState.weatherTemp ? `Weather: ${this.liveState.weatherTemp}` : "Refreshed Weather" };
+    }
     await this._tickLiveWidgets(true);
     return { ok: true, label: "Refreshed Live Tile" };
   }
@@ -1643,6 +2019,19 @@ class MacroDeckBridgeServer {
     }
 
     if (action.type === "media") {
+      if (action.cmd === "ambient_clock") {
+        this.lastEvent = "Switched Echo to Ambient Clock";
+        this.broadcastEnterAmbient();
+        this.onChange();
+        return { nextPage: currentPage, warning: null };
+      }
+      if (action.cmd === "sound_echo_chime") {
+        this.lastEvent = "Played Echo Chime";
+        this.onEchoChime();
+        this.broadcastToast("Echo Chime");
+        this.onChange();
+        return { nextPage: currentPage, warning: null };
+      }
       if (action.cmd === "voice_listen") {
         this.lastEvent = "Voice: Push-to-Talk triggered";
         this.onVoiceTrigger();
@@ -1662,8 +2051,12 @@ class MacroDeckBridgeServer {
       }
       const entry = MEDIA_COMMANDS[action.cmd];
       if (!entry) return { nextPage: currentPage, warning: null };
-      this.lastEvent = `Triggered ${action.cmd}`;
+      const meta = MEDIA_ACTIONS_META.find((m) => m.cmd === action.cmd);
+      this.lastEvent = meta ? meta.label : `Triggered ${action.cmd}`;
       execFile(entry[0], entry[1], () => {});
+      if (action.cmd === "vol_up" || action.cmd === "vol_down" || action.cmd === "mute" || action.cmd === "play_pause" || action.cmd === "next" || action.cmd === "prev") {
+        setTimeout(() => this._refreshAndPushAmbient().catch(() => {}), 260);
+      }
       this.onChange();
       return { nextPage: currentPage, warning: null };
     }
@@ -1809,7 +2202,39 @@ class MacroDeckBridgeServer {
     const reqPath = (req.url || "/").split("?")[0];
     if (reqPath === "/ping") {
       res.writeHead(200, { ...secHeaders, "Content-Type": "application/json; charset=utf-8" });
-      res.end(JSON.stringify({ machineName: this.machineName }));
+      res.end(JSON.stringify({
+        machineName: this.machineName,
+        version: this.clientApkVersion,
+        clientApkVersion: this.clientApkVersion,
+        clientApkAvailable: Boolean(this.clientApkPath && fs.existsSync(this.clientApkPath))
+      }));
+      return;
+    }
+
+    if (reqPath === "/update/client.apk") {
+      if (!this.clientApkPath || !fs.existsSync(this.clientApkPath)) {
+        res.writeHead(404, { ...secHeaders, "Content-Type": "application/json" });
+        res.end('{"error":"apk_not_found"}');
+        return;
+      }
+      try {
+        const st = fs.statSync(this.clientApkPath);
+        if (!st.isFile() || st.size <= 0 || st.size > 20 * 1024 * 1024) {
+          res.writeHead(404, { ...secHeaders, "Content-Type": "application/json" });
+          res.end('{"error":"apk_invalid"}');
+          return;
+        }
+        res.writeHead(200, {
+          ...secHeaders,
+          "Content-Type": "application/vnd.android.package-archive",
+          "Content-Length": String(st.size),
+          "Content-Disposition": 'attachment; filename="MacDeckClient.apk"'
+        });
+        fs.createReadStream(this.clientApkPath).pipe(res);
+      } catch (_e) {
+        res.writeHead(500, { ...secHeaders, "Content-Type": "application/json" });
+        res.end('{"error":"apk_read_failed"}');
+      }
       return;
     }
 
@@ -1911,7 +2336,20 @@ class MacroDeckBridgeServer {
           }
           client.authenticated = true;
           this.activeClients.add(client);
-          this._sendWsJson(socket, this._buildConfigMessage());
+          this._sendWsJson(socket, this._buildConfigMessage(client.currentPage));
+          const voiceSnap = this.getVoiceSnapshot ? this.getVoiceSnapshot() : null;
+          if (voiceSnap) {
+            this._sendWsJson(socket, {
+              Method: "VOICE_STATE",
+              State: String(voiceSnap.state || "off"),
+              Paused: Boolean(voiceSnap.paused),
+              Heard: String(voiceSnap.lastHeard || "").slice(0, 140),
+              Reply: String(voiceSnap.lastReply || "").slice(0, 180),
+              Timers: Array.isArray(voiceSnap.timers) ? voiceSnap.timers : [],
+              TimerRinging: voiceSnap.timerRinging || null
+            });
+          }
+          this._refreshAndPushAmbient().catch(() => {});
           this.onChange();
         } else if (!client.authenticated) {
           socket.write(buildWsFrame(0x8, Buffer.from([0x03, 0xf0])));
@@ -1925,10 +2363,16 @@ class MacroDeckBridgeServer {
             const btn = this.findButton(client.currentPage, Number(parts[0]), Number(parts[1]));
             if (btn) {
               const prevPage = client.currentPage;
-              this.executeAction(btn, prevPage).then(({ nextPage }) => {
+              this.executeAction(btn, prevPage).then(({ nextPage, warning }) => {
                 if (nextPage && nextPage !== client.currentPage) {
                   client.currentPage = nextPage;
                   this._sendWsJson(socket, this._buildButtonsMessage(client.currentPage));
+                }
+                const actType = btn.action && btn.action.type;
+                if (warning) {
+                  this._sendWsJson(socket, { Method: "TOAST", Message: String(warning).slice(0, 120), IsError: true });
+                } else if (actType && actType !== "page" && !(actType === "media" && (btn.action.cmd === "vol_up" || btn.action.cmd === "vol_down"))) {
+                  this._sendWsJson(socket, { Method: "TOAST", Message: String(this.lastEvent || btn.label || "Done").slice(0, 120), IsError: false });
                 }
               }).catch(() => {});
             }
@@ -1937,6 +2381,56 @@ class MacroDeckBridgeServer {
           client.currentPage = client.currentPage === PAGES_MENU_ID ? this.config.default_page : PAGES_MENU_ID;
           this._sendWsJson(socket, this._buildButtonsMessage(client.currentPage));
           this.onChange();
+        } else if (method === "PAGE_NEXT" || method === "PAGE_PREV") {
+          const pageNames = Object.keys(this.config.pages || {});
+          if (pageNames.length > 1) {
+            const curIdx = pageNames.indexOf(client.currentPage);
+            const delta = method === "PAGE_NEXT" ? 1 : -1;
+            const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + pageNames.length) % pageNames.length;
+            client.currentPage = pageNames[nextIdx];
+            this._sendWsJson(socket, this._buildButtonsMessage(client.currentPage));
+            this.lastEvent = `Switched page -> ${client.currentPage}`;
+            this.onChange();
+          }
+        } else if (method === "SET_PAGE") {
+          const target = String(msg.Message || "").trim();
+          if (target === PAGES_MENU_ID || this.config.pages[target]) {
+            client.currentPage = target;
+            this._sendWsJson(socket, this._buildButtonsMessage(client.currentPage));
+            this.lastEvent = target === PAGES_MENU_ID ? "Opened All Pages" : `Switched page -> ${target}`;
+            this.onChange();
+          }
+        } else if (method === "SET_VOLUME") {
+          const rawVol = Number.parseInt(msg.Volume, 10);
+          if (Number.isFinite(rawVol) && rawVol >= 0 && rawVol <= 100) {
+            const safeVol = Math.max(0, Math.min(100, rawVol));
+            execFile(
+              "/usr/bin/osascript",
+              ["-e", `set volume output muted false\nset volume output volume ${safeVol}`],
+              () => {
+                this.liveState.volume = safeVol;
+                this.liveState.muted = false;
+                this.broadcastAmbientState();
+                this._tickLiveWidgets(true).catch(() => {});
+              }
+            );
+          }
+        } else if (method === "MEDIA_CMD") {
+          const cmd = String(msg.Cmd || "").trim();
+          if (["play_pause", "prev", "next", "mute", "vol_up", "vol_down"].includes(cmd) && MEDIA_COMMANDS[cmd]) {
+            const entry = MEDIA_COMMANDS[cmd];
+            execFile(entry[0], entry[1], () => {
+              setTimeout(() => this._refreshAndPushAmbient().catch(() => {}), 260);
+            });
+          }
+        } else if (method === "VOICE_ACTION") {
+          const act = String(msg.Action || "").trim();
+          if (act === "listen") this.onVoiceTrigger();
+          else if (act === "pause") this.onVoicePauseToggle();
+          else if (act === "stop") this.onVoiceStopSpeaking();
+          else if (act === "dismiss_timer") this.onVoiceDismissTimer();
+        } else if (method === "REQUEST_AMBIENT") {
+          this._refreshAndPushAmbient().catch(() => {});
         }
       }
     };
@@ -1997,9 +2491,43 @@ class MacroDeckBridgeServer {
     }
   }
 
+  async _refreshAndPushAmbient() {
+    if (this.activeClients.size === 0) return;
+    const needed = new Set(["clock", "volume", "now_playing", "system_stats", "weather"]);
+    await this._refreshLiveState(needed);
+    this.broadcastAmbientState();
+  }
+
+  _startBonjour() {
+    this._stopBonjour();
+    try {
+      const safeName = String(this.machineName || "Mac-Deck-Studio").replace(/[^\w .-]/g, "").slice(0, 48) || "Mac-Deck-Studio";
+      const portStr = String(this.settings.port || 8191);
+      const proc = spawn("/usr/bin/dns-sd", ["-R", safeName, "_macdeck._tcp", "local", portStr, "v=" + this.clientApkVersion], {
+        stdio: "ignore"
+      });
+      proc.on("error", () => {});
+      this._bonjourProc = proc;
+    } catch (_e) {
+      this._bonjourProc = null;
+    }
+  }
+
+  _stopBonjour() {
+    if (this._bonjourProc) {
+      try {
+        this._bonjourProc.kill("SIGTERM");
+      } catch (_e) { /* ignore */ }
+      this._bonjourProc = null;
+    }
+  }
+
   async _tickLiveWidgets(force = false) {
     if (this._pollingLive) return;
     if (this.activeClients.size === 0 && !force) return;
+
+    const now = Date.now();
+    const shouldPushAmbient = this.activeClients.size > 0 && (force || (now - this._lastAmbientTick) >= 7500);
 
     const visiblePages = new Set();
     for (const c of this.activeClients) {
@@ -2014,12 +2542,24 @@ class MacroDeckBridgeServer {
         if (btn.action && btn.action.type === "live") liveBtns.push(btn);
       }
     }
-    if (liveBtns.length === 0) return;
+    if (liveBtns.length === 0 && !shouldPushAmbient) return;
 
     this._pollingLive = true;
     try {
       const needed = this._collectLiveWidgets([liveBtns]);
+      if (shouldPushAmbient) {
+        needed.add("clock");
+        needed.add("volume");
+        needed.add("now_playing");
+        needed.add("system_stats");
+        needed.add("weather");
+      }
       await this._refreshLiveState(needed);
+      if (shouldPushAmbient) {
+        this._lastAmbientTick = now;
+        this.broadcastAmbientState();
+      }
+      if (liveBtns.length === 0) return;
       const specs = liveBtns.map((b) => this._getLiveTileSpec(b)).filter(Boolean);
       const sig = JSON.stringify(specs);
       if (!force && sig === this._lastLiveSignature) return;
@@ -2206,12 +2746,14 @@ class MacroDeckBridgeServer {
     } catch (_e) {
       this.boundHost = "127.0.0.1";
     }
+    this._startBonjour();
     this._startWatchers();
     this.onChange();
   }
 
   async stop() {
     this._stopWatchers();
+    this._stopBonjour();
     for (const client of Array.from(this.activeClients)) {
       try {
         client.socket.destroy();

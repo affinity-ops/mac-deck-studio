@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("macDeck", {
   openAccessibilitySettings: () => ipcRenderer.invoke("studio:openAccessibilitySettings"),
   getStatus: () => ipcRenderer.invoke("studio:getStatus"),
   switchPage: (page) => ipcRenderer.invoke("studio:switchPage", page),
+  enterAmbient: () => ipcRenderer.invoke("studio:enterAmbient"),
   testAction: (page, row, col) => ipcRenderer.invoke("studio:testAction", { page, row, col }),
   getSettings: () => ipcRenderer.invoke("studio:getSettings"),
   saveSettings: (settings) => ipcRenderer.invoke("studio:saveSettings", settings),

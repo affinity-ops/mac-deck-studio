@@ -55,6 +55,7 @@
     btnAbout: document.getElementById("btnAbout"),
     btnFooterAbout: document.getElementById("btnFooterAbout"),
     btnSettings: document.getElementById("btnSettings"),
+    btnAmbientEcho: document.getElementById("btnAmbientEcho"),
     btnShowOnEcho: document.getElementById("btnShowOnEcho"),
     btnSaveSync: document.getElementById("btnSaveSync"),
     dirtyDot: document.getElementById("dirtyDot"),
@@ -71,6 +72,8 @@
     triggerAppSelect: document.getElementById("triggerAppSelect"),
     btnAddTriggerApp: document.getElementById("btnAddTriggerApp"),
     echoBezel: document.querySelector(".echo-bezel"),
+    echoScreen: document.getElementById("echoScreen"),
+    echoVoiceGlow: document.getElementById("echoVoiceGlow"),
     deckGrid: document.getElementById("deckGrid"),
     slotHeading: document.getElementById("slotHeading"),
     slotSub: document.getElementById("slotSub"),
@@ -131,6 +134,8 @@
     settingsAllowedIps: document.getElementById("settingsAllowedIps"),
     settingsAllowPrivateLan: document.getElementById("settingsAllowPrivateLan"),
     settingsUsbDirectMode: document.getElementById("settingsUsbDirectMode"),
+    settingsDeckTheme: document.getElementById("settingsDeckTheme"),
+    settingsAmbientTimeout: document.getElementById("settingsAmbientTimeout"),
     settingsGridPreset: document.getElementById("settingsGridPreset"),
     settingsPort: document.getElementById("settingsPort"),
     settingsOpenAtLogin: document.getElementById("settingsOpenAtLogin"),
@@ -372,8 +377,18 @@
     return btn;
   }
 
+  function applyDeckTheme(themeName) {
+    if (!els.echoScreen) return;
+    const valid = ["obsidian", "midnight", "carbon", "aurora"];
+    const chosen = valid.includes(themeName) ? themeName : "obsidian";
+    for (const t of valid) {
+      els.echoScreen.classList.toggle("theme-" + t, t === chosen);
+    }
+  }
+
   function applyStatus(s) {
     if (!s) return;
+    if (s.deckTheme) applyDeckTheme(s.deckTheme);
     const usbTag = s.usbDirectMode && s.usbDevices && s.usbDevices.length > 0
       ? " · USB Ready (127.0.0.1:" + s.bridgePort + ")"
       : "";
@@ -1371,6 +1386,8 @@
     els.settingsAllowedIps.value = (s.allowedIps || []).join(", ");
     els.settingsAllowPrivateLan.checked = Boolean(s.allowPrivateLan);
     els.settingsUsbDirectMode.checked = s.usbDirectMode !== false;
+    if (els.settingsDeckTheme) els.settingsDeckTheme.value = s.deckTheme || "obsidian";
+    if (els.settingsAmbientTimeout) els.settingsAmbientTimeout.value = String(s.ambientTimeoutSec ?? 300);
     els.settingsPort.value = String(s.port || 8191);
     els.settingsOpenAtLogin.checked = Boolean(s.openAtLogin);
     if (state.config && state.config.grid) {
@@ -1408,6 +1425,9 @@
     els.voiceModalDot.className = "voice-dot" + (st !== "off" ? " " + st : "");
     els.btnVoice.classList.toggle("voice-active", st === "listening" || st === "speaking");
     els.btnVoice.classList.toggle("voice-awake", st === "awake");
+    if (els.echoVoiceGlow) {
+      els.echoVoiceGlow.className = "echo-voice-glow" + (st === "awake" ? " awake" : (st === "speaking" ? " speaking" : ""));
+    }
 
     const isPaused = st === "paused" || Boolean(vs.paused);
     const isSpeaking = st === "speaking";
@@ -1911,6 +1931,17 @@
 
     els.btnSaveSync.addEventListener("click", saveAndSync);
 
+    if (els.btnAmbientEcho) {
+      els.btnAmbientEcho.addEventListener("click", async () => {
+        try {
+          const res = await api.enterAmbient();
+          showToast(res.syncedClients > 0 ? "Switched Echo Show 5 to Ambient Clock" : "No Echo Show 5 connected right now");
+        } catch (err) {
+          showToast(err.message || "Could not open Ambient Clock", true);
+        }
+      });
+    }
+
     els.btnShowOnEcho.addEventListener("click", async () => {
       if (state.dirty) await saveAndSync();
       try {
@@ -2143,9 +2174,12 @@
           allowedIps: ips,
           allowPrivateLan: els.settingsAllowPrivateLan.checked,
           usbDirectMode: els.settingsUsbDirectMode.checked,
+          deckTheme: els.settingsDeckTheme ? els.settingsDeckTheme.value : "obsidian",
+          ambientTimeoutSec: els.settingsAmbientTimeout ? Number.parseInt(els.settingsAmbientTimeout.value, 10) : 300,
           port,
           openAtLogin: els.settingsOpenAtLogin.checked
         });
+        if (els.settingsDeckTheme) applyDeckTheme(els.settingsDeckTheme.value);
         closeSettingsModal();
         if (gridChanged) {
           await saveAndSync();

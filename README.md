@@ -18,9 +18,9 @@ Grab the ready-to-install macOS `.dmg` and Android APKs from **[GitHub Releases]
 
 | Platform / Download | File |
 |---|---|
-| **Intel Mac (`x64` · macOS 11+)** | [`Mac-Deck-Studio-1.8.0-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.8.0/Mac-Deck-Studio-1.8.0-x64.dmg) |
-| **Apple Silicon (`arm64` · M1–M4 · macOS 11+)** | [`Mac-Deck-Studio-1.8.0-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v1.8.0/Mac-Deck-Studio-1.8.0-arm64.dmg) |
-| **Echo Show 5 / Android Native Touch Deck Client** | [`MacDeckClient.apk`](android-client/MacDeckClient.apk) |
+| **Intel Mac (`x64` · macOS 11+)** | [`Mac-Deck-Studio-2.0.0-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v2.0.0/Mac-Deck-Studio-2.0.0-x64.dmg) |
+| **Apple Silicon (`arm64` · M1–M4 · macOS 11+)** | [`Mac-Deck-Studio-2.0.0-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/download/v2.0.0/Mac-Deck-Studio-2.0.0-arm64.dmg) |
+| **Echo Show 5 / Android Native Touch Deck Client (`v2.0.0` · 56 KB)** | [`MacDeckClient.apk`](android-client/MacDeckClient.apk) |
 | **Echo Show 5 / Android Voice Satellite (Optional)** | [`MacDeckVoice.apk`](android-voice/MacDeckVoice.apk) |
 
 See [CHANGELOG.md](CHANGELOG.md) for the full version history.
@@ -45,7 +45,9 @@ See [CHANGELOG.md](CHANGELOG.md) for the full version history.
 Macro Deck's official desktop builds ship for Apple Silicon (`aarch64`), leaving Intel Macs without a prebuilt macOS server. **Mac Deck Studio** implements the official **Macro Deck Client Protocol 2** directly in a lightweight, standalone macOS app with zero third-party runtime dependencies—so any **unmodified Macro Deck Client** on Android, iOS, or a LineageOS Echo Show 5 connects straight to your Mac over Wi-Fi.
 
 ### Key Features
-- **First-party native Android Touch Client (`MacDeckClient.apk`, 36 KB)** — zero WebView bloat, full-screen immersive landscape mode, Keep Screen Awake, automatic USB Direct (`127.0.0.1:8191`) + Wi-Fi failover, one-tap **Find Mac on Wi-Fi** discovery, and instant auto-reconnect. *(Also remains 100% compatible with Macro Deck Protocol 2 clients on iOS/Android.)*
+- **First-party native Android Touch Client (`MacDeckClient.apk`, 56 KB)** — zero WebView bloat, full-screen immersive landscape mode, Keep Screen Awake, swipe left/right between pages, pull-down **Mac Volume & Echo Brightness** quick bar, **Alexa-style live voice glow bar + captions + one-tap Stop**, **Ambient Desk Clock / Weather / Now Playing / Timers** standby screen, **Bonjour zero-config discovery**, **Multi-Mac switcher**, **Auto-Launch on Boot**, and **wireless OTA APK self-updates**. *(Also remains 100% compatible with Macro Deck Protocol 2 clients.)*
+- **Live Stateful Toggle Tiles & Soundboard** — real-time **Clock**, **Volume & Mute**, **Mac Mic Mute**, **Now Playing**, **Mac CPU/RAM**, **Ollama AI Online**, **Focus / DND**, and **Weather** widgets, plus **Echo Chime** and macOS Soundboard tiles and hold-to-repeat volume buttons.
+- **Synced Deck Themes (`Obsidian`, `Midnight`, `Carbon`, `Aurora`)** — live preview in Mac Deck Studio's Echo Show 5 bezel synced straight to your display.
 - **Automatic real macOS app icons & custom images** — scans `/Applications` and `/System/Applications` (including Adobe subfolders & Cryptex apps like Safari), renders crisp 240×240 tiles via macOS AppKit (`NSWorkspace` + SF Symbols), and lets you upload custom `PNG` / `JPG` / `WebP` logos for any tile.
 - **Hands-Free Echo Show 5 Voice Assistant & Custom Wake Word ("Hey Echo")** — talk directly to your Echo Show 5's built-in far-field mic and hear warm neural British replies (offline **Piper ONNX** `Cori HD` / `Alba`, plus optional OpenAI or ElevenLabs TTS, with a live **Reply Voice Speed** slider!) straight out of the Echo Show 5 speaker via the lightweight `MacDeckVoice.apk` companion. Uses 100% offline **Vosk** (or Apple's on-device `SFSpeechRecognizer`) with customizable wake words, natural polite phrasing (`"Hey Echo, please open Safari"`), and fuzzy tile/app matching.
 - **Wi-Fi + USB Direct Mode (`127.0.0.1` via automatic `adb reverse`)** — works 100% wirelessly over Wi-Fi (with automatic IP rebinding when your Mac changes networks), *or* plug in a USB cable and connect Macro Deck Client to `127.0.0.1:8191` for `<1 ms` wired reliability that survives Wi-Fi switches, Guest networks, VPNs, and offline use.

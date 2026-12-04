@@ -5,6 +5,8 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
@@ -13,6 +15,7 @@ import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,16 +24,27 @@ public final class DeckGridView extends ViewGroup {
     public interface TileListener {
         void onTileTap(int row, int col);
         void onTileLongPress(int row, int col);
+        void onSwipeNextPage();
+        void onSwipePrevPage();
+        void onPullDownQuickBar();
+        void onUserInteraction();
     }
 
     private static final int EMPTY_TILE_COLOR = Color.parseColor("#141821");
     private static final int EMPTY_TILE_STROKE = Color.parseColor("#222836");
 
-    private DeckModels.GridConfig config = new DeckModels.GridConfig(3, 5, 12, 22, true);
+    private DeckModels.GridConfig config = new DeckModels.GridConfig(
+        3, 5, 12, 22, true, "obsidian", 300, Collections.emptyList(), "home", "Mac Deck Studio", "", false
+    );
     private TileView[][] slots = new TileView[0][0];
     private TileListener listener;
     private float currentCornerRadiusPx = 20f;
     private boolean hasRenderedButtons = false;
+
+    private float downX = 0f;
+    private float downY = 0f;
+    private boolean trackingGesture = false;
+    private int gestureMode = 0; // 0=none, 1=horizontal, 2=pulldown
 
     public DeckGridView(Context context) {
         super(context);
@@ -50,15 +64,15 @@ public final class DeckGridView extends ViewGroup {
     public void setGridConfig(DeckModels.GridConfig newConfig) {
         if (newConfig == null) return;
         boolean same = config != null && config.sameLayout(newConfig);
+        this.config = newConfig;
         if (same && slots.length == newConfig.rows && (slots.length == 0 || slots[0].length == newConfig.columns)) {
             return;
         }
-        this.config = newConfig;
         rebuildGrid();
         requestLayout();
     }
 
-    public void setButtons(List<DeckModels.DeckButton> buttons) {
+    public void setButtons(List<DeckModels.DeckButton> buttons, int slideDirection) {
         hasRenderedButtons = true;
         Map<Integer, DeckModels.DeckButton> byKey = new HashMap<>();
         if (buttons != null) {
@@ -74,6 +88,12 @@ public final class DeckGridView extends ViewGroup {
                 DeckModels.DeckButton btn = byKey.get((r << 8) | c);
                 tv.bind(btn, config.buttonBackground, currentCornerRadiusPx);
             }
+        }
+        if (slideDirection != 0) {
+            float offset = slideDirection * 32f * getResources().getDisplayMetrics().density;
+            setTranslationX(offset);
+            setAlpha(0.65f);
+            animate().translationX(0f).alpha(1f).setDuration(170).start();
         }
     }
 
@@ -92,14 +112,76 @@ public final class DeckGridView extends ViewGroup {
 
     void dispatchTap(int row, int col) {
         if (listener != null) {
+            listener.onUserInteraction();
             listener.onTileTap(row, col);
         }
     }
 
     void dispatchLongPress(int row, int col) {
         if (listener != null) {
+            listener.onUserInteraction();
             listener.onTileLongPress(row, col);
         }
+    }
+
+    @Override
+    public boolean onInterceptTouchEvent(MotionEvent ev) {
+        float density = getResources().getDisplayMetrics().density;
+        float swipeSlop = 28f * density;
+        int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            downX = ev.getX();
+            downY = ev.getY();
+            trackingGesture = true;
+            gestureMode = 0;
+            if (listener != null) listener.onUserInteraction();
+            return false;
+        } else if (action == MotionEvent.ACTION_MOVE && trackingGesture) {
+            float dx = ev.getX() - downX;
+            float dy = ev.getY() - downY;
+            if (Math.abs(dx) > swipeSlop && Math.abs(dx) > Math.abs(dy) * 1.45f) {
+                gestureMode = 1;
+                return true;
+            }
+            if (downY < 76f * density && dy > swipeSlop && dy > Math.abs(dx) * 1.5f) {
+                gestureMode = 2;
+                return true;
+            }
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            trackingGesture = false;
+            gestureMode = 0;
+        }
+        return false;
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent ev) {
+        float density = getResources().getDisplayMetrics().density;
+        float triggerDist = 48f * density;
+        int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_UP && trackingGesture) {
+            float dx = ev.getX() - downX;
+            float dy = ev.getY() - downY;
+            trackingGesture = false;
+            if (gestureMode == 1 && Math.abs(dx) >= triggerDist) {
+                if (dx < 0) {
+                    if (listener != null) listener.onSwipeNextPage();
+                } else {
+                    if (listener != null) listener.onSwipePrevPage();
+                }
+                gestureMode = 0;
+                return true;
+            } else if (gestureMode == 2 && dy >= triggerDist) {
+                if (listener != null) listener.onPullDownQuickBar();
+                gestureMode = 0;
+                return true;
+            }
+            gestureMode = 0;
+        } else if (action == MotionEvent.ACTION_CANCEL) {
+            trackingGesture = false;
+            gestureMode = 0;
+        }
+        return true;
     }
 
     @Override
@@ -111,7 +193,7 @@ public final class DeckGridView extends ViewGroup {
         if (config.rows <= 0 || config.columns <= 0 || w <= 0 || h <= 0) return;
 
         float density = getResources().getDisplayMetrics().density;
-        int outerPad = Math.max(Math.round(10 * density), Math.round(Math.min(w, h) * 0.032f));
+        int outerPad = Math.max(Math.round(10 * density), Math.round(Math.min(w, h) * 0.038f));
         int spacing = Math.round(config.buttonSpacing * density * 0.72f);
 
         int availW = Math.max(1, w - (outerPad * 2) - ((config.columns - 1) * spacing));
@@ -143,7 +225,7 @@ public final class DeckGridView extends ViewGroup {
         if (config.rows <= 0 || config.columns <= 0 || w <= 0 || h <= 0) return;
 
         float density = getResources().getDisplayMetrics().density;
-        int outerPad = Math.max(Math.round(10 * density), Math.round(Math.min(w, h) * 0.032f));
+        int outerPad = Math.max(Math.round(10 * density), Math.round(Math.min(w, h) * 0.038f));
         int spacing = Math.round(config.buttonSpacing * density * 0.72f);
 
         int availW = Math.max(1, w - (outerPad * 2) - ((config.columns - 1) * spacing));
@@ -180,11 +262,25 @@ public final class DeckGridView extends ViewGroup {
         private final ImageView imageView;
         private final View pressOverlay;
         private final RoundedOutlineProvider outlineProvider = new RoundedOutlineProvider();
+        private final Handler repeatHandler = new Handler(Looper.getMainLooper());
         private float cornerRadiusPx;
         private boolean hasButton = false;
+        private boolean repeatable = false;
+        private boolean repeatFired = false;
         private String lastIconKey = null;
         private int lastBgColor = 0;
         private boolean lastShowEmptyBg = true;
+
+        private final Runnable repeatRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (!hasButton || !repeatable) return;
+                repeatFired = true;
+                performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                parent.dispatchTap(row, col);
+                repeatHandler.postDelayed(this, 160L);
+            }
+        };
 
         TileView(Context context, DeckGridView parent, int row, int col) {
             super(context);
@@ -213,9 +309,15 @@ public final class DeckGridView extends ViewGroup {
                 if (!hasButton) return false;
                 int action = event.getActionMasked();
                 if (action == MotionEvent.ACTION_DOWN) {
+                    repeatFired = false;
                     v.animate().scaleX(0.93f).scaleY(0.93f).setDuration(65).start();
                     pressOverlay.animate().alpha(1f).setDuration(65).start();
+                    if (repeatable) {
+                        repeatHandler.removeCallbacks(repeatRunnable);
+                        repeatHandler.postDelayed(repeatRunnable, 340L);
+                    }
                 } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    repeatHandler.removeCallbacks(repeatRunnable);
                     v.animate().scaleX(1f).scaleY(1f).setDuration(130).start();
                     pressOverlay.animate().alpha(0f).setDuration(150).start();
                 }
@@ -224,11 +326,17 @@ public final class DeckGridView extends ViewGroup {
 
             setOnClickListener(v -> {
                 if (!hasButton) return;
+                if (repeatFired) {
+                    repeatFired = false;
+                    return;
+                }
                 v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                 parent.dispatchTap(row, col);
             });
 
             setOnLongClickListener(v -> {
+                if (repeatable) return true;
+                repeatHandler.removeCallbacks(repeatRunnable);
                 v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
                 v.animate().scaleX(1f).scaleY(1f).setDuration(110).start();
                 pressOverlay.animate().alpha(0f).setDuration(120).start();
@@ -255,8 +363,10 @@ public final class DeckGridView extends ViewGroup {
             }
 
             if (btn == null) {
+                repeatHandler.removeCallbacks(repeatRunnable);
                 boolean wasPopulated = hasButton;
                 hasButton = false;
+                repeatable = false;
                 lastIconKey = null;
                 lastBgColor = 0;
                 if (wasPopulated || lastShowEmptyBg != showEmptyBg || radiusChanged || getBackground() == null) {
@@ -268,6 +378,7 @@ public final class DeckGridView extends ViewGroup {
                 return;
             }
 
+            repeatable = btn.repeatable;
             boolean keyChanged = (btn.iconKey == null && lastIconKey != null)
                 || (btn.iconKey != null && !btn.iconKey.equals(lastIconKey));
             boolean colorChanged = btn.bgColor != lastBgColor;

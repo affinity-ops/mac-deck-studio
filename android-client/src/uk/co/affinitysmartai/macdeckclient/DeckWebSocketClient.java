@@ -1,7 +1,10 @@
 package uk.co.affinitysmartai.macdeckclient;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.net.nsd.NsdManager;
+import android.net.nsd.NsdServiceInfo;
 import android.util.Base64;
 import android.util.LruCache;
 
@@ -12,6 +15,8 @@ import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.EOFException;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -38,6 +43,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 public final class DeckWebSocketClient {
     private static final String WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    private static final String BONJOUR_SERVICE_TYPE = "_macdeck._tcp.";
     private static final int MAX_INCOMING_FRAME_BYTES = 16 * 1024 * 1024;
     private static final int HEARTBEAT_INTERVAL_MS = 8000;
     private static final int SOCKET_READ_TIMEOUT_MS = 22000;
@@ -54,11 +60,19 @@ public final class DeckWebSocketClient {
     public interface Listener {
         void onStateChanged(ConnectionState state, String statusText, String connectedHost);
         void onConfigReceived(DeckModels.GridConfig config);
-        void onButtonsReceived(List<DeckModels.DeckButton> buttons);
+        void onButtonsReceived(DeckModels.PagePayload payload);
+        void onVoiceStateReceived(DeckModels.VoiceState voiceState);
+        void onAmbientStateReceived(DeckModels.AmbientState ambientState);
+        void onToastReceived(String message, boolean isError);
+        void onEnterAmbientRequested();
     }
 
     public interface DiscoveryCallback {
         void onResult(DeckModels.DiscoveredHost host);
+    }
+
+    public interface ApkDownloadCallback {
+        void onComplete(File apkFile, String error);
     }
 
     private final Listener listener;
@@ -83,6 +97,7 @@ public final class DeckWebSocketClient {
 
     private volatile Socket activeSocket = null;
     private volatile OutputStream activeOut = null;
+    private volatile String activeHost = null;
     private volatile boolean connected = false;
     private Thread loopThread;
 
@@ -129,30 +144,101 @@ public final class DeckWebSocketClient {
         return connected;
     }
 
-    public void sendButtonPress(int row, int col) {
+    public String getActiveHost() {
+        return activeHost;
+    }
+
+    public int getPort() {
+        return port;
+    }
+
+    private void enqueueJson(JSONObject obj) {
+        final String payload = obj.toString();
         sendExecutor.execute(() -> {
             try {
-                JSONObject obj = new JSONObject();
-                obj.put("Method", "BUTTON_PRESS");
-                obj.put("Message", row + "_" + col);
-                sendText(obj.toString());
+                sendText(payload);
             } catch (Exception ignored) {
-                // Socket close handled by reader loop
+                // Reader loop handles disconnect
             }
         });
     }
 
+    public void sendButtonPress(int row, int col) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("Method", "BUTTON_PRESS");
+            obj.put("Message", row + "_" + col);
+            enqueueJson(obj);
+        } catch (Exception ignored) {}
+    }
+
     public void sendButtonLongPress(int row, int col) {
-        sendExecutor.execute(() -> {
-            try {
-                JSONObject obj = new JSONObject();
-                obj.put("Method", "BUTTON_LONG_PRESS");
-                obj.put("Message", row + "_" + col);
-                sendText(obj.toString());
-            } catch (Exception ignored) {
-                // Socket close handled by reader loop
-            }
-        });
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("Method", "BUTTON_LONG_PRESS");
+            obj.put("Message", row + "_" + col);
+            enqueueJson(obj);
+        } catch (Exception ignored) {}
+    }
+
+    public void sendPageNext() {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("Method", "PAGE_NEXT");
+            enqueueJson(obj);
+        } catch (Exception ignored) {}
+    }
+
+    public void sendPagePrev() {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("Method", "PAGE_PREV");
+            enqueueJson(obj);
+        } catch (Exception ignored) {}
+    }
+
+    public void sendSetPage(String pageName) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("Method", "SET_PAGE");
+            obj.put("Message", pageName);
+            enqueueJson(obj);
+        } catch (Exception ignored) {}
+    }
+
+    public void sendSetVolume(int volume) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("Method", "SET_VOLUME");
+            obj.put("Volume", Math.max(0, Math.min(100, volume)));
+            enqueueJson(obj);
+        } catch (Exception ignored) {}
+    }
+
+    public void sendMediaCmd(String cmd) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("Method", "MEDIA_CMD");
+            obj.put("Cmd", cmd);
+            enqueueJson(obj);
+        } catch (Exception ignored) {}
+    }
+
+    public void sendVoiceAction(String action) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("Method", "VOICE_ACTION");
+            obj.put("Action", action);
+            enqueueJson(obj);
+        } catch (Exception ignored) {}
+    }
+
+    public void sendRequestAmbient() {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("Method", "REQUEST_AMBIENT");
+            enqueueJson(obj);
+        } catch (Exception ignored) {}
     }
 
     private void connectionLoop() {
@@ -204,8 +290,7 @@ public final class DeckWebSocketClient {
                 );
                 backoffMs = 4000;
             } else if (!hadConnectedSession) {
-                String summary = buildRetrySummary(candidates);
-                listener.onStateChanged(ConnectionState.DISCONNECTED, summary, null);
+                listener.onStateChanged(ConnectionState.DISCONNECTED, buildRetrySummary(candidates), null);
                 backoffMs = Math.min(3500, backoffMs + 400);
             } else {
                 listener.onStateChanged(ConnectionState.DISCONNECTED, "Connection lost. Reconnecting...", null);
@@ -304,11 +389,11 @@ public final class DeckWebSocketClient {
             synchronized (writeLock) {
                 activeSocket = socket;
                 activeOut = out;
+                activeHost = host;
             }
             connected = true;
             sessionAlive.set(true);
 
-            // Send Macro Deck Protocol 2 CONNECTED handshake
             JSONObject hello = new JSONObject();
             hello.put("Method", "CONNECTED");
             hello.put("Client-Id", clientId);
@@ -319,7 +404,6 @@ public final class DeckWebSocketClient {
             }
             sendText(hello.toString());
 
-            // Start heartbeat ping thread
             final Socket sessionSocket = socket;
             pingThread = new Thread(() -> {
                 while (running.get() && sessionAlive.get() && !sessionSocket.isClosed()) {
@@ -381,7 +465,6 @@ public final class DeckWebSocketClient {
                 }
 
                 if (opcode == 0x8) {
-                    // Close frame: check for 1008 policy violation (unauthorized)
                     int closeCode = payload.length >= 2
                         ? ((payload[0] & 0xFF) << 8) | (payload[1] & 0xFF)
                         : 1000;
@@ -437,7 +520,14 @@ public final class DeckWebSocketClient {
                             msg.optInt("Columns", 5),
                             msg.optInt("ButtonSpacing", 12),
                             msg.optInt("ButtonRadius", 22),
-                            msg.optBoolean("ButtonBackground", true)
+                            msg.optBoolean("ButtonBackground", true),
+                            msg.optString("Theme", "obsidian"),
+                            msg.optInt("AmbientTimeoutSec", 300),
+                            parseStringArray(msg.optJSONArray("Pages")),
+                            msg.optString("CurrentPage", "home"),
+                            msg.optString("MachineName", "Mac Deck Studio"),
+                            msg.optString("ClientApkVersion", ""),
+                            msg.optBoolean("ClientApkAvailable", false)
                         );
                         listener.onConfigReceived(cfg);
 
@@ -449,7 +539,51 @@ public final class DeckWebSocketClient {
                         }
                     } else if ("GET_BUTTONS".equals(method)) {
                         List<DeckModels.DeckButton> buttons = parseButtons(msg.optJSONArray("Buttons"));
-                        listener.onButtonsReceived(buttons);
+                        List<String> pages = parseStringArray(msg.optJSONArray("Pages"));
+                        DeckModels.PagePayload pp = new DeckModels.PagePayload(
+                            msg.optString("CurrentPage", "home"),
+                            pages,
+                            msg.optInt("PageIndex", 0),
+                            msg.optInt("TotalPages", pages.size()),
+                            buttons
+                        );
+                        listener.onButtonsReceived(pp);
+                    } else if ("VOICE_STATE".equals(method)) {
+                        JSONObject ringing = msg.optJSONObject("TimerRinging");
+                        DeckModels.VoiceState vs = new DeckModels.VoiceState(
+                            msg.optString("State", "off"),
+                            msg.optBoolean("Paused", false),
+                            msg.optString("Heard", ""),
+                            msg.optString("Reply", ""),
+                            parseTimers(msg.optJSONArray("Timers")),
+                            ringing != null ? ringing.optString("id", null) : null,
+                            ringing != null ? ringing.optString("label", "Timer") : null
+                        );
+                        listener.onVoiceStateReceived(vs);
+                    } else if ("AMBIENT_STATE".equals(method)) {
+                        DeckModels.AmbientState amb = new DeckModels.AmbientState(
+                            msg.optString("Time", ""),
+                            msg.optString("Date", ""),
+                            msg.optInt("Volume", 50),
+                            msg.optBoolean("Muted", false),
+                            msg.optBoolean("Playing", false),
+                            msg.optString("Track", ""),
+                            msg.optString("Artist", ""),
+                            msg.optString("Weather", ""),
+                            msg.optString("WeatherCity", ""),
+                            msg.optInt("CpuPct", 0),
+                            msg.optInt("RamPct", 0),
+                            msg.optString("FrontApp", ""),
+                            parseTimers(msg.optJSONArray("Timers"))
+                        );
+                        listener.onAmbientStateReceived(amb);
+                    } else if ("TOAST".equals(method)) {
+                        String toastMsg = msg.optString("Message", "");
+                        if (!toastMsg.isEmpty()) {
+                            listener.onToastReceived(toastMsg, msg.optBoolean("IsError", false));
+                        }
+                    } else if ("ENTER_AMBIENT".equals(method)) {
+                        listener.onEnterAmbientRequested();
                     }
                 }
             }
@@ -469,10 +603,37 @@ public final class DeckWebSocketClient {
                 if (activeSocket == socket) {
                     activeSocket = null;
                     activeOut = null;
+                    activeHost = null;
                 }
             }
             closeQuietly(socket);
         }
+    }
+
+    private static List<String> parseStringArray(JSONArray arr) {
+        if (arr == null || arr.length() == 0) return Collections.emptyList();
+        List<String> out = new ArrayList<>(arr.length());
+        for (int i = 0; i < arr.length(); i++) {
+            String s = arr.optString(i, "");
+            if (!s.isEmpty()) out.add(s);
+        }
+        return out;
+    }
+
+    private static List<DeckModels.TimerItem> parseTimers(JSONArray arr) {
+        if (arr == null || arr.length() == 0) return Collections.emptyList();
+        List<DeckModels.TimerItem> out = new ArrayList<>(arr.length());
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject obj = arr.optJSONObject(i);
+            if (obj == null) continue;
+            out.add(new DeckModels.TimerItem(
+                obj.optString("id", ""),
+                obj.optString("label", "Timer"),
+                obj.optLong("endsAt", 0L),
+                obj.optInt("remainingSec", 0)
+            ));
+        }
+        return out;
     }
 
     private List<DeckModels.DeckButton> parseButtons(JSONArray arr) {
@@ -485,6 +646,7 @@ public final class DeckWebSocketClient {
             int row = item.optInt("Position_Y", -1);
             if (row < 0 || col < 0) continue;
             int bgColor = DeckModels.parseColorSafe(item.optString("BackgroundColorHex", "#2B2D42"), 0xFF2B2D42);
+            boolean repeatable = item.optBoolean("Repeatable", false);
             String iconB64 = item.isNull("IconBase64") ? null : item.optString("IconBase64", null);
             String iconKey = null;
             Bitmap bmp = null;
@@ -505,7 +667,7 @@ public final class DeckWebSocketClient {
                     }
                 }
             }
-            out.add(new DeckModels.DeckButton(row, col, bgColor, iconKey, bmp));
+            out.add(new DeckModels.DeckButton(row, col, bgColor, iconKey, bmp, repeatable));
         }
         return out;
     }
@@ -596,6 +758,7 @@ public final class DeckWebSocketClient {
             s = activeSocket;
             activeSocket = null;
             activeOut = null;
+            activeHost = null;
         }
         closeQuietly(s);
     }
@@ -650,15 +813,23 @@ public final class DeckWebSocketClient {
         }
     }
 
-    public static void discoverMacOnLan(int targetPort, DiscoveryCallback callback) {
+    public static void discoverMac(Context context, int targetPort, DiscoveryCallback callback) {
         new Thread(() -> {
-            // Check USB Direct loopback first
+            // 1. Check USB Direct loopback first
             DeckModels.DiscoveredHost usbHost = probePing("127.0.0.1", targetPort, 350);
             if (usbHost != null) {
                 callback.onResult(usbHost);
                 return;
             }
 
+            // 2. Try Zero-Config Bonjour / mDNS (_macdeck._tcp.) briefly (up to 1.4s)
+            DeckModels.DiscoveredHost bonjourHit = discoverViaBonjour(context, targetPort, 1400);
+            if (bonjourHit != null) {
+                callback.onResult(bonjourHit);
+                return;
+            }
+
+            // 3. Fallback: 32-thread concurrent /ping scan across the Wi-Fi subnet
             String localIp = getLocalDeviceIp();
             if (localIp == null || localIp.indexOf('.') < 0) {
                 callback.onResult(null);
@@ -695,7 +866,114 @@ public final class DeckWebSocketClient {
             }
 
             callback.onResult(found.get());
-        }, "MacDeckLanScan").start();
+        }, "MacDeckDiscover").start();
+    }
+
+    private static DeckModels.DiscoveredHost discoverViaBonjour(Context context, int fallbackPort, long timeoutMs) {
+        if (context == null) return null;
+        NsdManager nsd = (NsdManager) context.getSystemService(Context.NSD_SERVICE);
+        if (nsd == null) return null;
+
+        AtomicReference<DeckModels.DiscoveredHost> result = new AtomicReference<>(null);
+        CountDownLatch latch = new CountDownLatch(1);
+        AtomicBoolean resolving = new AtomicBoolean(false);
+
+        NsdManager.DiscoveryListener discoveryListener = new NsdManager.DiscoveryListener() {
+            @Override
+            public void onDiscoveryStarted(String regType) {}
+
+            @Override
+            public void onServiceFound(NsdServiceInfo service) {
+                if (result.get() != null || !resolving.compareAndSet(false, true)) return;
+                nsd.resolveService(service, new NsdManager.ResolveListener() {
+                    @Override
+                    public void onResolveFailed(NsdServiceInfo serviceInfo, int errorCode) {
+                        resolving.set(false);
+                    }
+
+                    @Override
+                    public void onServiceResolved(NsdServiceInfo resolved) {
+                        InetAddress hostAddr = resolved.getHost();
+                        int p = resolved.getPort() > 0 ? resolved.getPort() : fallbackPort;
+                        if (hostAddr != null) {
+                            String ip = hostAddr.getHostAddress();
+                            DeckModels.DiscoveredHost hit = probePing(ip, p, 800);
+                            if (hit != null) {
+                                result.compareAndSet(null, hit);
+                                latch.countDown();
+                                return;
+                            }
+                            result.compareAndSet(null, new DeckModels.DiscoveredHost(ip, resolved.getServiceName(), false));
+                            latch.countDown();
+                        } else {
+                            resolving.set(false);
+                        }
+                    }
+                });
+            }
+
+            @Override
+            public void onServiceLost(NsdServiceInfo service) {}
+
+            @Override
+            public void onDiscoveryStopped(String serviceType) {}
+
+            @Override
+            public void onStartDiscoveryFailed(String serviceType, int errorCode) {
+                latch.countDown();
+            }
+
+            @Override
+            public void onStopDiscoveryFailed(String serviceType, int errorCode) {}
+        };
+
+        try {
+            nsd.discoverServices(BONJOUR_SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discoveryListener);
+            latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (Exception ignored) {
+            // Fall back to subnet scan
+        } finally {
+            try {
+                nsd.stopServiceDiscovery(discoveryListener);
+            } catch (Exception ignored) {}
+        }
+        return result.get();
+    }
+
+    public static void downloadClientApk(Context context, String host, int targetPort, ApkDownloadCallback callback) {
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                URL url = new URL("http://" + host + ":" + targetPort + "/update/client.apk");
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setConnectTimeout(4000);
+                conn.setReadTimeout(15000);
+                conn.setRequestMethod("GET");
+                int code = conn.getResponseCode();
+                if (code != 200) {
+                    callback.onComplete(null, "Server returned HTTP " + code);
+                    return;
+                }
+                File outFile = new File(context.getCacheDir(), "update.apk");
+                try (InputStream in = conn.getInputStream(); FileOutputStream fos = new FileOutputStream(outFile)) {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    int total = 0;
+                    while ((n = in.read(buf)) != -1) {
+                        fos.write(buf, 0, n);
+                        total += n;
+                        if (total > 20 * 1024 * 1024) {
+                            throw new IOException("APK too large");
+                        }
+                    }
+                }
+                callback.onComplete(outFile, null);
+            } catch (Exception e) {
+                callback.onComplete(null, e.getMessage() != null ? e.getMessage() : "Download failed");
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }, "MacDeckOtaDownload").start();
     }
 
     private static DeckModels.DiscoveredHost probePing(String ip, int targetPort, int timeoutMs) {
@@ -721,7 +999,7 @@ public final class DeckWebSocketClient {
                 }
             }
         } catch (Exception ignored) {
-            // Host not reachable or not Mac Deck Studio
+            // Not reachable or not Mac Deck Studio
         } finally {
             if (conn != null) conn.disconnect();
         }

@@ -415,6 +415,8 @@ class MacDeckVoiceEngine {
     this._userPaused = false;
     this._cachedGeo = null; // { city, lat, lon, fetchedAt }
     this._activeTimers = []; // [{ id, label, endsAt, handle }]
+    this._ringingTimer = null; // { id, label, startedAt }
+    this._ringingClearHandle = null;
     this._lastResearchUrl = "";
     this._afplayProc = null;
     this._speakAbortResolve = null;
@@ -566,8 +568,36 @@ class MacDeckVoiceEngine {
       lastHeard: this.lastHeard,
       lastReply: this.lastReply,
       lastAction: this.lastAction,
-      lastError: this.lastError
+      lastError: this.lastError,
+      timers: this._getTimerSnapshots(),
+      timerRinging: this._ringingTimer ? { id: this._ringingTimer.id, label: this._ringingTimer.label } : null
     };
+  }
+
+  _getTimerSnapshots() {
+    const now = Date.now();
+    return this._activeTimers
+      .filter((t) => t.endsAt > now)
+      .map((t) => ({
+        id: t.id,
+        label: t.label || "Timer",
+        endsAt: t.endsAt,
+        remainingSec: Math.max(0, Math.ceil((t.endsAt - now) / 1000))
+      }));
+  }
+
+  dismissRingingTimer() {
+    if (this._ringingClearHandle) {
+      clearTimeout(this._ringingClearHandle);
+      this._ringingClearHandle = null;
+    }
+    this._ringingTimer = null;
+    this.stopSpeaking(false);
+    this.onChange();
+  }
+
+  playEchoChime() {
+    this._playWakeChime();
   }
 
   _getVoicePort() {
@@ -2004,11 +2034,20 @@ class MacDeckVoiceEngine {
     const endsAt = Date.now() + secs * 1000;
     const handle = setTimeout(() => {
       this._activeTimers = this._activeTimers.filter((t) => t.id !== id);
+      this._ringingTimer = { id, label: label || "Timer", startedAt: Date.now() };
+      if (this._ringingClearHandle) clearTimeout(this._ringingClearHandle);
+      this._ringingClearHandle = setTimeout(() => {
+        this._ringingTimer = null;
+        this._ringingClearHandle = null;
+        this.onChange();
+      }, 22000);
+      this.onChange();
       this._playWakeChime();
       const msg = label ? `Reminder: ${label}.` : "Your timer is up!";
       this.speak(msg, true, false).catch(() => {});
     }, secs * 1000);
     this._activeTimers.push({ id, label: label || "", endsAt, handle });
+    this.onChange();
   }
 
   _getAssistantName() {

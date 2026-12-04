@@ -33,6 +33,9 @@
         </button>
         <button type="button" class="btn btn-ghost" id="btnAbout">About</button>
         <button type="button" class="btn btn-secondary" id="btnSettings">Settings</button>
+        <button type="button" class="btn btn-secondary" id="btnAmbientEcho" title="Switch Echo Show 5 to Ambient Desk Clock &amp; Now Playing">
+          Ambient
+        </button>
         <button type="button" class="btn btn-secondary" id="btnShowOnEcho" title="Switch Echo Show 5 to the currently selected page">
           Show on Echo
         </button>
@@ -74,8 +77,9 @@
         <div class="hardware-stage">
           <div class="echo-bezel">
             <div class="echo-camera" aria-hidden="true"></div>
-            <div class="echo-screen">
-              <div class="deck-grid" id="deckGrid" role="grid" aria-label="Macro Deck Grid"></div>
+            <div class="echo-screen theme-obsidian" id="echoScreen">
+              <div class="deck-grid" id="deckGrid" role="grid" aria-label="Mac Deck Grid"></div>
+              <div class="echo-voice-glow" id="echoVoiceGlow" aria-hidden="true"></div>
             </div>
           </div>
           <div class="stage-hint">Drag tiles to reorder, drop onto a page tab to move, hover × or press Delete to remove (Cmd+Z to undo).</div>
@@ -280,7 +284,28 @@
           <input type="checkbox" id="settingsUsbDirectMode">
           <span>Enable USB Direct Mode (auto adb reverse to 127.0.0.1)</span>
         </label>
-        <span class="field-hint">With USB plugged in, connect Macro Deck Client to 127.0.0.1 to stay connected even when switching Wi-Fi networks.</span>
+        <span class="field-hint">With USB plugged in, our native Mac Deck Client automatically prefers 127.0.0.1 and seamlessly fails over to Wi-Fi when unplugged.</span>
+        <div class="voice-two-col">
+          <div class="field-group">
+            <label class="field-label" for="settingsDeckTheme">Echo Deck Theme</label>
+            <select id="settingsDeckTheme" class="input">
+              <option value="obsidian">Obsidian (Pure Black)</option>
+              <option value="midnight">Midnight Gradient</option>
+              <option value="carbon">Carbon Mesh</option>
+              <option value="aurora">Aurora Glow</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="settingsAmbientTimeout">Ambient Standby Clock</label>
+            <select id="settingsAmbientTimeout" class="input">
+              <option value="0">Off (Always Show Tiles)</option>
+              <option value="60">After 1 minute idle</option>
+              <option value="180">After 3 minutes idle</option>
+              <option value="300">After 5 minutes idle</option>
+              <option value="600">After 10 minutes idle</option>
+            </select>
+          </div>
+        </div>
         <div class="field-group">
           <label class="field-label" for="settingsGridPreset">Deck Grid Size</label>
           <select id="settingsGridPreset" class="input">
@@ -519,11 +544,11 @@
           <div class="about-icon" id="aboutIcon" aria-hidden="true"></div>
           <div>
             <h3 class="about-name">Mac Deck Studio</h3>
-            <p class="about-version">Version 1.8.0 · Free &amp; Open Source (MIT)</p>
+            <p class="about-version">Version 2.0.0 · Free &amp; Open Source (MIT)</p>
           </div>
         </div>
         <p class="about-copy">
-          Native macOS bridge and visual deck studio for Macro Deck Client on repurposed Echo Show 5 displays, Android tablets, and phones—built for both Intel and Apple Silicon Macs.
+          First-party native macOS bridge, visual deck studio, and native Android touch &amp; voice suite for repurposed Echo Show 5 displays, Android tablets, and phones—built for both Intel and Apple Silicon Macs.
         </p>
         <div class="about-credit-box">
           <div class="about-credit-line">Created by <strong>Patrick Matthews</strong></div>

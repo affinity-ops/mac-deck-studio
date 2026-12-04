@@ -152,6 +152,11 @@ function updateTrayMenu() {
       enabled: connected,
       click: () => bridge.broadcastDeckUpdate(PAGES_MENU_ID)
     },
+    {
+      label: "Show Ambient Clock on Echo",
+      enabled: connected,
+      click: () => bridge.broadcastEnterAmbient()
+    },
     { type: "separator" },
     {
       label: "Start at Login",
@@ -192,8 +197,14 @@ function updateTrayMenu() {
 
 function pushVoiceStatusToRenderer() {
   updateTrayMenu();
-  if (mainWindow && !mainWindow.isDestroyed() && voiceEngine) {
-    mainWindow.webContents.send("studio:voiceStatus", voiceEngine.getStatus());
+  if (voiceEngine) {
+    const st = voiceEngine.getStatus();
+    if (bridge) {
+      bridge.broadcastVoiceState(st);
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("studio:voiceStatus", st);
+    }
   }
 }
 
@@ -300,6 +311,11 @@ function registerIpc() {
     }
     const synced = bridge.broadcastDeckUpdate(pageName);
     pushStatusToRenderer();
+    return { ok: true, syncedClients: synced };
+  });
+
+  ipcMain.handle("studio:enterAmbient", async () => {
+    const synced = bridge.broadcastEnterAmbient();
     return { ok: true, syncedClients: synced };
   });
 
@@ -496,10 +512,16 @@ if (!gotSingleInstanceLock) {
       });
     });
 
+    const clientApkPath = app.isPackaged
+      ? path.join(process.resourcesPath, "MacDeckClient.apk")
+      : path.join(__dirname, "..", "android-client", "MacDeckClient.apk");
+
     bridge = new MacroDeckBridgeServer({
       dataDir: app.getPath("userData"),
       renderScriptPath: getResourcePath("render_tiles.js"),
       defaultConfigPath: getResourcePath("default_deck_config.json"),
+      clientApkPath,
+      clientApkVersion: app.getVersion(),
       initialAllowedIp: null,
       onChange: () => pushStatusToRenderer(),
       onVoiceTrigger: () => {
@@ -511,6 +533,13 @@ if (!gotSingleInstanceLock) {
       onVoiceStopSpeaking: () => {
         if (voiceEngine) voiceEngine.stopSpeaking(true);
       },
+      onVoiceDismissTimer: () => {
+        if (voiceEngine) voiceEngine.dismissRingingTimer();
+      },
+      onEchoChime: () => {
+        if (voiceEngine) voiceEngine.playEchoChime();
+      },
+      getVoiceSnapshot: () => (voiceEngine ? voiceEngine.getStatus() : null),
       onNetworkChange: (host) => {
         if (voiceEngine) {
           voiceEngine.rebindLanServer(host).catch(() => {});

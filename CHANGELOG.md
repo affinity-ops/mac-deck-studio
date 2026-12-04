@@ -5,6 +5,21 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.0.0] — 2026-12-04
+
+### Added
+- **Full v2.0.0 Parity Across Mac Deck Studio & Native Android Client (`MacDeckClient.apk` · 56 KB):**
+  - **Alexa-Style Live Voice Glow Bar & Captions (`VoiceGlowBarView.java`, `main.js`, `bridge-server.js`, `studio.css`):** Animated cyan/emerald glow bar along the bottom of both your Echo Show 5 and Mac Deck Studio's Echo bezel preview while listening/speaking, with live heard/reply captions, a one-tap red **Stop** interrupt button, and a full-screen **Ringing Timer Alert** with one-tap **Dismiss**.
+  - **Swipe Left / Right Page Switching & Interactive Page Dots (`DeckGridView.java`, `bridge-server.js`):** Swipe horizontally anywhere on the Echo Show 5 to glide between pages (`PAGE_NEXT` / `PAGE_PREV` / `SET_PAGE`), with tappable bottom page dots and a brief page-name pill.
+  - **Pull-Down Quick Control Bar (`MainActivity.java`, `bridge-server.js`):** Swipe down from the top edge (or tap the status pill) for a smooth **Mac Volume** slider + Mute, **Echo Screen Brightness** slider, **Push-to-Talk**, **Pause/Resume Mic**, **Ambient Clock**, **Switch Mac**, and **One-Tap OTA APK Update**.
+  - **Ambient Desk Companion Dashboard (`AmbientOverlayView.java`, `bridge-server.js`, `index.html`, `studio.js`):** Configurable idle standby timeout (or instant trigger via the **Ambient** toolbar button, menu bar, or `Ambient Clock` tile) displaying a crisp desk clock, live local weather, live **Now Playing** track/artist with Prev/Play-Pause/Next controls, live ticking voice timers, and Mac CPU/RAM/Volume stats. Tap anywhere to snap back to your Deck.
+  - **Live Stateful Toggle Widgets (`bridge-server.js`):** Added **Mac Mic Mute** (`mic_mute`), **Ollama AI Online/Models** (`ollama_status`), **Focus / Do Not Disturb** (`dnd_status`), and **Live Weather** (`weather`) dynamic tiles.
+  - **Instant Soundboard & Hold-to-Repeat (`bridge-server.js`, `DeckGridView.java`):** Added **Echo Chime** (`sound_echo_chime`) plus 6 macOS Soundboard actions (`Glass`, `Hero`, `Ping`, `Pop`, `Funk`, `Submarine`), and smooth hold-to-repeat on `Vol +` / `Vol -` tiles.
+  - **Deck Background Themes (`Obsidian`, `Midnight`, `Carbon`, `Aurora`):** Synced live between Mac Deck Studio's preview bezel and the Echo Show 5.
+  - **Zero-Config Bonjour / mDNS Discovery (`_macdeck._tcp`), Multi-Mac Switcher, Auto-Launch on Boot (`BootReceiver.java`), and Wireless OTA APK Self-Updater (`/update/client.apk` + `ApkFileProvider.java`).**
+
+---
+
 ## [1.8.0] — 2026-12-03
 
 ### Added
