@@ -33,6 +33,7 @@
     dirtySlots: new Set(),
     saving: false,
     dragSource: null,
+    dragPage: null,
     tabHoverTimer: null,
     tabHoverTarget: null,
     recordingHotkey: false,
@@ -431,15 +432,26 @@
     if (els.tileContextMenu) els.tileContextMenu.classList.add("hidden");
   }
 
+  function clearTabReorderIndicators() {
+    for (const tab of els.pageTabs.querySelectorAll(".page-tab.reorder-before, .page-tab.reorder-after")) {
+      tab.classList.remove("reorder-before", "reorder-after");
+    }
+  }
+
   function clearDragState() {
     clearTabHover();
+    clearTabReorderIndicators();
     state.dragSource = null;
+    state.dragPage = null;
     if (els.trashDropzone) {
       els.trashDropzone.classList.add("hidden");
       els.trashDropzone.classList.remove("drag-over");
     }
-    for (const tile of els.deckGrid.querySelectorAll(".deck-tile.dragging, .deck-tile.drag-over")) {
-      tile.classList.remove("dragging", "drag-over");
+    for (const tab of els.pageTabs.querySelectorAll(".page-tab.dragging")) {
+      tab.classList.remove("dragging");
+    }
+    for (const tile of els.deckGrid.querySelectorAll(".deck-tile.dragging, .deck-tile.drag-over, .deck-tile.drag-insert-before, .deck-tile.drag-insert-after")) {
+      tile.classList.remove("dragging", "drag-over", "drag-insert-before", "drag-insert-after");
     }
   }
 
@@ -531,49 +543,166 @@
     return null;
   }
 
-  function moveOrSwapBetweenPages(srcPage, r1, c1, dstPage, r2, c2) {
-    if (srcPage === dstPage && r1 === r2 && c1 === c2) return false;
-    const srcList = getPageButtons(srcPage);
-    const dstList = getPageButtons(dstPage);
-    const srcIdx = srcList.findIndex((b) => b.row === r1 && b.col === c1);
-    const dstIdx = dstList.findIndex((b) => b.row === r2 && b.col === c2);
-    const srcBtn = srcIdx !== -1 ? srcList[srcIdx] : null;
-    const dstBtn = dstIdx !== -1 ? dstList[dstIdx] : null;
-    if (!srcBtn && !dstBtn) return false;
-
-    if (srcPage === dstPage) {
-      if (srcBtn) { srcBtn.row = r2; srcBtn.col = c2; }
-      if (dstBtn) { dstBtn.row = r1; dstBtn.col = c1; }
-    } else {
-      if (srcIdx !== -1) srcList.splice(srcIdx, 1);
-      if (dstIdx !== -1) dstList.splice(dstIdx, 1);
-      if (srcBtn) {
-        srcBtn.row = r2;
-        srcBtn.col = c2;
-        dstList.push(srcBtn);
-      }
-      if (dstBtn) {
-        dstBtn.row = r1;
-        dstBtn.col = c1;
-        srcList.push(dstBtn);
+  function buildPageSlotArray(pageName) {
+    const rows = state.config.grid.rows;
+    const cols = state.config.grid.columns;
+    const total = rows * cols;
+    const slots = new Array(total).fill(null);
+    const list = getPageButtons(pageName);
+    for (const btn of list) {
+      const idx = btn.row * cols + btn.col;
+      if (idx >= 0 && idx < total) {
+        const key = pageName + ":" + btn.row + ":" + btn.col;
+        slots[idx] = {
+          btn,
+          preview: state.previews[key],
+          dirty: state.dirtySlots.has(key)
+        };
       }
     }
+    return slots;
+  }
 
-    const srcKey = srcPage + ":" + r1 + ":" + c1;
-    const dstKey = dstPage + ":" + r2 + ":" + c2;
-    const srcPreview = state.previews[srcKey];
-    const dstPreview = state.previews[dstKey];
-    if (dstPreview !== undefined) state.previews[srcKey] = dstPreview;
-    else delete state.previews[srcKey];
-    if (srcPreview !== undefined) state.previews[dstKey] = srcPreview;
-    else delete state.previews[dstKey];
+  function applyPageSlotArray(pageName, slots) {
+    const rows = state.config.grid.rows;
+    const cols = state.config.grid.columns;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const key = pageName + ":" + r + ":" + c;
+        delete state.previews[key];
+        state.dirtySlots.delete(key);
+      }
+    }
+    const nextButtons = [];
+    for (let i = 0; i < slots.length; i++) {
+      const entry = slots[i];
+      if (!entry || !entry.btn) continue;
+      const r = Math.floor(i / cols);
+      const c = i % cols;
+      entry.btn.row = r;
+      entry.btn.col = c;
+      nextButtons.push(entry.btn);
+      const key = pageName + ":" + r + ":" + c;
+      if (entry.preview !== undefined) state.previews[key] = entry.preview;
+      if (entry.dirty) state.dirtySlots.add(key);
+    }
+    state.config.pages[pageName] = nextButtons;
+  }
 
-    const srcWasDirty = state.dirtySlots.has(srcKey);
-    const dstWasDirty = state.dirtySlots.has(dstKey);
-    state.dirtySlots.delete(srcKey);
-    state.dirtySlots.delete(dstKey);
-    if (dstWasDirty) state.dirtySlots.add(srcKey);
-    if (srcWasDirty) state.dirtySlots.add(dstKey);
+  function isNavPageEntry(entry) {
+    if (!entry || !entry.btn || !entry.btn.action || entry.btn.action.type !== "page") return false;
+    const target = entry.btn.action.page;
+    return target === "__pages__" || target === state.config.default_page;
+  }
+
+  function getTrailingNavStart(slots) {
+    let start = slots.length;
+    while (start > 0 && isNavPageEntry(slots[start - 1])) {
+      start -= 1;
+    }
+    return start;
+  }
+
+  function closeGapAt(slots, gapIdx) {
+    const navStart = getTrailingNavStart(slots);
+    const limit = gapIdx < navStart ? navStart : slots.length;
+    let i = gapIdx;
+    while (i + 1 < limit && slots[i + 1] !== null) {
+      slots[i] = slots[i + 1];
+      slots[i + 1] = null;
+      i += 1;
+    }
+  }
+
+  function insertIntoPageSlots(slots, dstIdx, movedEntry) {
+    if (slots[dstIdx] === null) {
+      slots[dstIdx] = movedEntry;
+      return true;
+    }
+    const navStart = getTrailingNavStart(slots);
+    let emptyAfter = -1;
+    for (let i = dstIdx + 1; i < navStart; i++) {
+      if (slots[i] === null) { emptyAfter = i; break; }
+    }
+    if (emptyAfter === -1) {
+      for (let i = Math.max(dstIdx + 1, navStart); i < slots.length; i++) {
+        if (slots[i] === null) { emptyAfter = i; break; }
+      }
+    }
+    if (emptyAfter !== -1) {
+      for (let i = emptyAfter; i > dstIdx; i--) {
+        slots[i] = slots[i - 1];
+      }
+      slots[dstIdx] = movedEntry;
+      return true;
+    }
+    let emptyBefore = -1;
+    for (let i = dstIdx - 1; i >= 0; i--) {
+      if (slots[i] === null) { emptyBefore = i; break; }
+    }
+    if (emptyBefore !== -1) {
+      for (let i = emptyBefore; i < dstIdx; i++) {
+        slots[i] = slots[i + 1];
+      }
+      slots[dstIdx] = movedEntry;
+      return true;
+    }
+    return false;
+  }
+
+  function moveOrSwapBetweenPages(srcPage, r1, c1, dstPage, r2, c2, forceSwap = false) {
+    if (srcPage === dstPage && r1 === r2 && c1 === c2) return false;
+    const cols = state.config.grid.columns;
+    const srcIdx = r1 * cols + c1;
+    const dstIdx = r2 * cols + c2;
+
+    if (srcPage === dstPage) {
+      const slots = buildPageSlotArray(srcPage);
+      const srcEntry = slots[srcIdx];
+      if (!srcEntry) return false;
+
+      if (forceSwap) {
+        const dstEntry = slots[dstIdx];
+        slots[dstIdx] = srcEntry;
+        slots[srcIdx] = dstEntry;
+      } else {
+        const [moved] = slots.splice(srcIdx, 1);
+        slots.splice(dstIdx, 0, moved);
+      }
+
+      applyPageSlotArray(srcPage, slots);
+      if (state.currentPage === dstPage) {
+        state.selected = { row: r2, col: c2 };
+      }
+      setDirty(true, null, false);
+      renderAll();
+      return true;
+    }
+
+    const srcSlots = buildPageSlotArray(srcPage);
+    const dstSlots = buildPageSlotArray(dstPage);
+    const srcEntry = srcSlots[srcIdx];
+    const dstEntry = dstSlots[dstIdx];
+    if (!srcEntry) return false;
+
+    let didSwap = false;
+    if (forceSwap) {
+      srcSlots[srcIdx] = dstEntry;
+      dstSlots[dstIdx] = srcEntry;
+      if (!dstEntry) closeGapAt(srcSlots, srcIdx);
+      didSwap = Boolean(dstEntry);
+    } else if (insertIntoPageSlots(dstSlots, dstIdx, srcEntry)) {
+      srcSlots[srcIdx] = null;
+      closeGapAt(srcSlots, srcIdx);
+    } else {
+      // Destination page is 100% full — swap cleanly instead of losing a tile
+      srcSlots[srcIdx] = dstEntry;
+      dstSlots[dstIdx] = srcEntry;
+      didSwap = true;
+    }
+
+    applyPageSlotArray(srcPage, srcSlots);
+    applyPageSlotArray(dstPage, dstSlots);
 
     if (state.currentPage === dstPage) {
       state.selected = { row: r2, col: c2 };
@@ -581,12 +710,10 @@
     setDirty(true, null, false);
     renderAll();
 
-    if (srcPage !== dstPage) {
-      if (srcBtn && dstBtn) {
-        showToast("Swapped '" + srcBtn.label + "' (" + srcPage + ") with '" + dstBtn.label + "' (" + dstPage + ")");
-      } else if (srcBtn) {
-        showToast("Moved '" + srcBtn.label + "' to '" + dstPage + "' (Row " + (r2 + 1) + " · Col " + (c2 + 1) + ") — press Cmd+S to sync");
-      }
+    if (didSwap && dstEntry) {
+      showToast("Swapped '" + srcEntry.btn.label + "' (" + srcPage + ") with '" + dstEntry.btn.label + "' (" + dstPage + ")");
+    } else {
+      showToast("Moved '" + srcEntry.btn.label + "' to '" + dstPage + "' (Row " + (r2 + 1) + " · Col " + (c2 + 1) + ") — press Cmd+S to sync");
     }
     return true;
   }
@@ -600,7 +727,35 @@
       showToast("Page '" + dstPage + "' is full — hover over the tab while dragging to swap with a specific slot", true);
       return false;
     }
-    return moveOrSwapBetweenPages(srcPage, r1, c1, dstPage, slot.row, slot.col);
+    return moveOrSwapBetweenPages(srcPage, r1, c1, dstPage, slot.row, slot.col, false);
+  }
+
+  function reorderPage(srcName, dstName, insertAfter) {
+    if (!srcName || !dstName || srcName === dstName) return false;
+    const keys = Object.keys(state.config.pages);
+    const fromIdx = keys.indexOf(srcName);
+    if (fromIdx === -1 || !keys.includes(dstName)) return false;
+
+    const nextKeys = keys.slice();
+    nextKeys.splice(fromIdx, 1);
+    let toIdx = nextKeys.indexOf(dstName);
+    if (toIdx === -1) return false;
+    if (insertAfter) toIdx += 1;
+    nextKeys.splice(toIdx, 0, srcName);
+
+    const unchanged = nextKeys.every((k, i) => k === keys[i]);
+    if (unchanged) return false;
+
+    const reorderedPages = {};
+    for (const k of nextKeys) {
+      reorderedPages[k] = state.config.pages[k];
+    }
+    state.config.pages = reorderedPages;
+    setDirty(true, null, false);
+    renderPageTabs();
+    renderInspector();
+    showToast("Reordered page '" + srcName + "' — press Cmd+S to sync");
+    return true;
   }
 
   function renderTriggerBar() {
@@ -669,18 +824,48 @@
       const hasTrigger = Array.isArray(triggers[name]) && triggers[name].length > 0;
       tab.className = "page-tab" + (name === state.currentPage ? " active" : "") + (hasTrigger ? " has-trigger" : "");
       tab.textContent = name;
+      tab.draggable = pages.length > 1;
+      tab.dataset.page = name;
       tab.setAttribute("role", "tab");
       tab.setAttribute("aria-selected", String(name === state.currentPage));
       tab.title = hasTrigger
-        ? "Auto-switches when " + triggers[name].join(", ") + " is active. Drag a tile here to move it."
-        : "Click to view '" + name + "', or drag a tile onto this tab to move it there";
+        ? "Auto-switches when " + triggers[name].join(", ") + " is active · Drag tab to reorder · Drag a tile here to move it"
+        : "Click to view '" + name + "' · Drag tab to reorder · Drag a tile here to move it";
 
       tab.addEventListener("click", () => {
         state.currentPage = name;
         renderAll();
       });
 
+      tab.addEventListener("dragstart", (ev) => {
+        if (pages.length <= 1) {
+          ev.preventDefault();
+          return;
+        }
+        hideContextMenu();
+        state.dragSource = null;
+        state.dragPage = name;
+        tab.classList.add("dragging");
+        ev.dataTransfer.effectAllowed = "move";
+        ev.dataTransfer.setData("text/plain", "page:" + name);
+      });
+
+      tab.addEventListener("dragend", () => {
+        clearDragState();
+      });
+
       tab.addEventListener("dragover", (ev) => {
+        if (state.dragPage) {
+          if (state.dragPage === name) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          ev.dataTransfer.dropEffect = "move";
+          clearTabReorderIndicators();
+          const rect = tab.getBoundingClientRect();
+          const insertAfter = ev.clientX >= rect.left + rect.width / 2;
+          tab.classList.add(insertAfter ? "reorder-after" : "reorder-before");
+          return;
+        }
         if (!state.dragSource) return;
         if (state.dragSource.page === name && state.currentPage === name) return;
         ev.preventDefault();
@@ -701,7 +886,7 @@
 
       tab.addEventListener("dragleave", (ev) => {
         if (ev.relatedTarget && tab.contains(ev.relatedTarget)) return;
-        tab.classList.remove("drop-target");
+        tab.classList.remove("drop-target", "reorder-before", "reorder-after");
         if (state.tabHoverTarget === name) {
           if (state.tabHoverTimer) clearTimeout(state.tabHoverTimer);
           state.tabHoverTimer = null;
@@ -711,6 +896,15 @@
 
       tab.addEventListener("drop", (ev) => {
         ev.preventDefault();
+        ev.stopPropagation();
+        if (state.dragPage) {
+          const srcPageName = state.dragPage;
+          const rect = tab.getBoundingClientRect();
+          const insertAfter = ev.clientX >= rect.left + rect.width / 2;
+          clearDragState();
+          reorderPage(srcPageName, name, insertAfter);
+          return;
+        }
         const src = state.dragSource;
         clearDragState();
         if (!src || src.page === name) return;
@@ -809,6 +1003,7 @@
 
         tile.addEventListener("dragstart", (ev) => {
           hideContextMenu();
+          state.dragPage = null;
           state.dragSource = { page: state.currentPage, row: r, col: c };
           tile.classList.add("dragging");
           if (els.trashDropzone) els.trashDropzone.classList.remove("hidden");
@@ -822,19 +1017,30 @@
 
         tile.addEventListener("dragover", (ev) => {
           if (!state.dragSource) return;
+          if (state.dragSource.page === state.currentPage && state.dragSource.row === r && state.dragSource.col === c) return;
           ev.preventDefault();
           ev.dataTransfer.dropEffect = "move";
-          tile.classList.add("drag-over");
+          tile.classList.remove("drag-over", "drag-insert-before", "drag-insert-after");
+          if (state.dragSource.page === state.currentPage && !ev.altKey && btn) {
+            const srcIdx = state.dragSource.row * cols + state.dragSource.col;
+            const dstIdx = r * cols + c;
+            tile.classList.add(dstIdx < srcIdx ? "drag-insert-before" : "drag-insert-after");
+          } else {
+            tile.classList.add("drag-over");
+          }
         });
 
-        tile.addEventListener("dragleave", () => tile.classList.remove("drag-over"));
+        tile.addEventListener("dragleave", () => {
+          tile.classList.remove("drag-over", "drag-insert-before", "drag-insert-after");
+        });
 
         tile.addEventListener("drop", (ev) => {
           ev.preventDefault();
           const src = state.dragSource;
+          const forceSwap = Boolean(ev.altKey);
           clearDragState();
           if (!src) return;
-          moveOrSwapBetweenPages(src.page, src.row, src.col, state.currentPage, r, c);
+          moveOrSwapBetweenPages(src.page, src.row, src.col, state.currentPage, r, c, forceSwap);
         });
 
         els.deckGrid.appendChild(tile);
@@ -1906,12 +2112,42 @@
       moveTileToPageFirstEmpty(state.currentPage, state.selected.row, state.selected.col, targetPage);
     });
 
+    els.pageTabs.addEventListener("dragover", (ev) => {
+      if (!state.dragPage) return;
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect = "move";
+    });
+
+    els.pageTabs.addEventListener("drop", (ev) => {
+      if (!state.dragPage) return;
+      ev.preventDefault();
+      const srcPageName = state.dragPage;
+      const tabs = Array.from(els.pageTabs.querySelectorAll(".page-tab"));
+      let targetTab = null;
+      let insertAfter = true;
+      for (const t of tabs) {
+        if (t.dataset.page === srcPageName) continue;
+        const rect = t.getBoundingClientRect();
+        if (ev.clientY <= rect.bottom + 8 && ev.clientX < rect.left + rect.width / 2) {
+          targetTab = t;
+          insertAfter = false;
+          break;
+        }
+        targetTab = t;
+        insertAfter = true;
+      }
+      clearDragState();
+      if (targetTab && targetTab.dataset.page) {
+        reorderPage(srcPageName, targetTab.dataset.page, insertAfter);
+      }
+    });
+
     window.addEventListener("dragend", () => {
-      if (state.dragSource) clearDragState();
+      if (state.dragSource || state.dragPage) clearDragState();
     });
 
     window.addEventListener("pointermove", (ev) => {
-      if (state.dragSource && ev.buttons === 0) {
+      if ((state.dragSource || state.dragPage) && ev.buttons === 0) {
         clearDragState();
       }
     });
