@@ -812,7 +812,7 @@ function isPrivateLanIp(ip) {
   return false;
 }
 
-class MacroDeckBridgeServer {
+class MacDeckBridgeServer {
   constructor(options) {
     this.dataDir = options.dataDir;
     this.renderScriptPath = options.renderScriptPath;
@@ -2257,7 +2257,7 @@ class MacroDeckBridgeServer {
       return;
     }
 
-    // /api/auth/status -> 404 forces Macro Deck Client v3.5.0 to use Protocol 2 WebSocket cleanly
+    // Unknown HTTP paths return 404 JSON so clients proceed cleanly to WebSocket upgrade
     res.writeHead(404, { ...secHeaders, "Content-Type": "application/json" });
     res.end('{"error":"not_found"}');
   }
@@ -2798,7 +2798,7 @@ class MacroDeckBridgeServer {
 }
 
 module.exports = {
-  MacroDeckBridgeServer,
+  MacDeckBridgeServer,
   PAGES_MENU_ID,
   MAC_KEY_CODES,
   HOTKEY_PRESETS,

@@ -410,8 +410,8 @@
         ? "USB Ready · Waiting"
         : "Waiting for Echo";
       els.statusPill.title = s.usbDevices && s.usbDevices.length > 0
-        ? "USB Direct tunnel active on 127.0.0.1 — tap Connect via USB in Macro Deck Client"
-        : "Waiting for Macro Deck Client on your Echo Show 5";
+        ? "USB Direct tunnel active on 127.0.0.1 — Mac Deck Client connects automatically"
+        : "Waiting for Mac Deck Client on your Echo Show 5";
     }
   }
 

@@ -118,7 +118,7 @@ public class MainActivity extends Activity {
         } else {
             startService(svc);
         }
-        statusView.setText("Status: Running in background (you can switch back to Macro Deck)");
+        statusView.setText("Status: Running in background (you can switch back to Mac Deck)");
     }
 
     @Override

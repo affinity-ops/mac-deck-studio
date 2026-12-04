@@ -1,7 +1,7 @@
 # Mac Deck Studio
 
 [![Platform](https://img.shields.io/badge/macOS-Intel%20%26%20Apple%20Silicon-0A84FF?style=flat-square&logo=apple&logoColor=white)](https://github.com/affinity-ops/mac-deck-studio/releases/latest)
-[![Protocol](https://img.shields.io/badge/Macro%20Deck-Protocol%202-1DB954?style=flat-square)](https://macro-deck.app/)
+[![Android Client](https://img.shields.io/badge/Android%20Client-56%20KB%20Native-1DB954?style=flat-square)](android-client/MacDeckClient.apk)
 [![Dependencies](https://img.shields.io/badge/Runtime%20Deps-Zero-30D158?style=flat-square)](#architecture--security)
 [![License: MIT](https://img.shields.io/badge/License-MIT-7C3AED?style=flat-square)](LICENSE)
 
@@ -42,17 +42,16 @@ See [CHANGELOG.md](CHANGELOG.md) for the full version history.
 
 ## Why Mac Deck Studio?
 
-Macro Deck's official desktop builds ship for Apple Silicon (`aarch64`), leaving Intel Macs without a prebuilt macOS server. **Mac Deck Studio** implements the official **Macro Deck Client Protocol 2** directly in a lightweight, standalone macOS app with zero third-party runtime dependencies—so any **unmodified Macro Deck Client** on Android, iOS, or a LineageOS Echo Show 5 connects straight to your Mac over Wi-Fi.
+**Mac Deck Studio** is a complete, first-party macOS + Android Stream Deck and AI voice companion built from scratch with zero third-party runtime dependencies—giving you a lightweight macOS visual editor & bridge for **both Intel (`x64`) and Apple Silicon (`arm64`) Macs**, paired with our own **56 KB native Android Touch Client (`MacDeckClient.apk`)** and **Voice Satellite (`MacDeckVoice.apk`)** for repurposed Echo Show 5 displays, Android tablets, and phones over Wi-Fi or `<1 ms` USB Direct.
 
 ### Key Features
-- **First-party native Android Touch Client (`MacDeckClient.apk`, 56 KB)** — zero WebView bloat, full-screen immersive landscape mode, Keep Screen Awake, swipe left/right between pages, pull-down **Mac Volume & Echo Brightness** quick bar, **Alexa-style live voice glow bar + captions + one-tap Stop**, **Ambient Desk Clock / Weather / Now Playing / Timers** standby screen, **Bonjour zero-config discovery**, **Multi-Mac switcher**, **Auto-Launch on Boot**, and **wireless OTA APK self-updates**. *(Also remains 100% compatible with Macro Deck Protocol 2 clients.)*
+- **First-party native Android Touch Client (`MacDeckClient.apk`, 56 KB)** — zero WebView bloat, full-screen immersive landscape mode, Keep Screen Awake, swipe left/right between pages, pull-down **Mac Volume & Echo Brightness** quick bar, **Alexa-style live voice glow bar + captions + one-tap Stop**, **Ambient Desk Clock / Weather / Now Playing / Timers** standby screen, **Bonjour zero-config discovery**, **Multi-Mac switcher**, **Auto-Launch on Boot**, and **wireless OTA APK self-updates**.
 - **Live Stateful Toggle Tiles & Soundboard** — real-time **Clock**, **Volume & Mute**, **Mac Mic Mute**, **Now Playing**, **Mac CPU/RAM**, **Ollama AI Online**, **Focus / DND**, and **Weather** widgets, plus **Echo Chime** and macOS Soundboard tiles and hold-to-repeat volume buttons.
 - **Synced Deck Themes (`Obsidian`, `Midnight`, `Carbon`, `Aurora`)** — live preview in Mac Deck Studio's Echo Show 5 bezel synced straight to your display.
 - **Automatic real macOS app icons & custom images** — scans `/Applications` and `/System/Applications` (including Adobe subfolders & Cryptex apps like Safari), renders crisp 240×240 tiles via macOS AppKit (`NSWorkspace` + SF Symbols), and lets you upload custom `PNG` / `JPG` / `WebP` logos for any tile.
-- **Hands-Free Echo Show 5 Voice Assistant & Custom Wake Word ("Hey Echo")** — talk directly to your Echo Show 5's built-in far-field mic and hear warm neural British replies (offline **Piper ONNX** `Cori HD` / `Alba`, plus optional OpenAI or ElevenLabs TTS, with a live **Reply Voice Speed** slider!) straight out of the Echo Show 5 speaker via the lightweight `MacDeckVoice.apk` companion. Uses 100% offline **Vosk** (or Apple's on-device `SFSpeechRecognizer`) with customizable wake words, natural polite phrasing (`"Hey Echo, please open Safari"`), and fuzzy tile/app matching.
-- **Wi-Fi + USB Direct Mode (`127.0.0.1` via automatic `adb reverse`)** — works 100% wirelessly over Wi-Fi (with automatic IP rebinding when your Mac changes networks), *or* plug in a USB cable and connect Macro Deck Client to `127.0.0.1:8191` for `<1 ms` wired reliability that survives Wi-Fi switches, Guest networks, VPNs, and offline use.
+- **Hands-Free Echo Show 5 Voice Assistant, Custom Wake Word & AI Chat Brain** — talk directly to your Echo Show 5's built-in far-field mic and hear warm neural British replies (offline **Piper ONNX** `Cori HD` / `Alba`, plus optional OpenAI or ElevenLabs TTS, with a live **Reply Voice Speed** slider) straight out of the Echo Show 5 speaker via `MacDeckVoice.apk`. Combines 100% offline **Vosk** wake-word recognition with a multi-provider **AI Chat Brain** (local **Ollama**, **Gemini 2.5 Flash**, **Groq Llama 3.3**, or **OpenAI**) with live internet research, natural follow-up / always-on conversation modes, and instant `<50 ms` interrupt.
+- **Wi-Fi + USB Direct Mode (`127.0.0.1` via automatic `adb reverse`)** — works 100% wirelessly over Wi-Fi (with Bonjour auto-discovery and automatic IP rebinding when your Mac changes networks), *or* plug in a USB cable so `MacDeckClient.apk` connects automatically to `127.0.0.1:8191` for `<1 ms` wired reliability that survives Wi-Fi switches, Guest networks, VPNs, and offline use.
 - **Auto-Switching App Profiles ("Smart Deck")** — link any page to one or more Mac apps so your Echo Show 5 / tablet automatically switches to `creative` when you open Photoshop/Figma, `dev` when you focus VS Code, or `emails` when you open Mail.
-- **Live Dynamic Tiles** — real-time **Clock**, **Volume & Mute state**, **Now Playing (Spotify / Apple Music)**, and **Mac CPU & RAM** tiles right on your screen, each interactive on tap.
 - **Webhooks & Automations** — one-tap `POST` / `GET` webhooks (with optional JSON payloads) for **n8n**, **Make**, **Zapier**, **Home Assistant**, and AI workflows.
 - **Keyboard Shortcuts (Hotkeys) & Text Snippets** — click **Record Shortcut** to capture any Mac key combo (or choose presets like Mute Mic, Spotlight, Copy/Paste), and paste canned replies or email signatures while preserving your clipboard.
 - **Apple Shortcuts.app & Multi-Action Routines** — trigger any macOS Shortcut (including Apple HomeKit controls and Focus Modes) or chain up to 8 sequential actions (apps, websites, media, shortcuts, delays, page switches) on one button.
@@ -72,15 +71,15 @@ Macro Deck's official desktop builds ship for Apple Silicon (`aarch64`), leaving
    Right-click **Mac Deck Studio.app** in Applications → **Open** → click **Open** *(or run `xattr -cr "/Applications/Mac Deck Studio.app"` once in Terminal)*.
 3. Note the **IP address and port** shown in the bottom-left corner of Mac Deck Studio (for example `192.168.1.50:8191`).
 
-### 2. Connect Your Echo Show 5 / Android Device (Native Mac Deck Client — Recommended)
+### 2. Connect Your Echo Show 5 / Android Device (`MacDeckClient.apk`)
 1. Install **`MacDeckClient.apk`** ([`android-client/MacDeckClient.apk`](android-client/MacDeckClient.apk)) on your Echo Show 5 or Android device:
    ```bash
    adb install -r android-client/MacDeckClient.apk
    adb shell am start -n uk.co.affinitysmartai.macdeckclient/.MainActivity
    ```
 2. **USB Direct (automatic):** Leave USB plugged in and **Mac Deck** connects straight to `127.0.0.1:8191` automatically (`● USB` pill in the top-right corner).
-3. **Wi-Fi:** Make sure your Mac and device are on the **same non-isolated Wi-Fi network**, then tap **Find Mac on Wi-Fi** (or tap the top-right status pill → **Settings**) to auto-discover your Mac's IP and connect (`● Wi-Fi`).
-4. *(iOS / fallback)* Any Macro Deck Protocol 2 client can also connect manually to `<your-mac-ip>:8191` with **Use SSL: OFF**.
+3. **Wi-Fi:** Make sure your Mac and device are on the **same non-isolated Wi-Fi network**, then tap **Find Mac on Wi-Fi** (or tap the top-right status pill → **Settings**) to auto-discover your Mac via Bonjour/subnet scan and connect (`● Wi-Fi`).
+4. **Wireless Updates:** Future client updates can be installed directly from the Echo Show 5's pull-down Quick Control Bar via built-in OTA APK self-update.
 
 ### 3. Customize Your Deck
 - Click any tile (or empty **`+`** slot) to assign a **Mac App**, **Website URL**, **Media / System Control**, or **Page Switcher**.
@@ -92,7 +91,7 @@ Macro Deck's official desktop builds ship for Apple Silicon (`aarch64`), leaving
 
 ## Architecture & Security
 
-- **Zero runtime npm dependencies:** The Protocol 2 HTTP `/ping` + RFC 6455 WebSocket server (`src/bridge-server.js`) uses only Node.js built-ins (`http`, `crypto`, `child_process`, `fs`, `os`, `path`).
+- **Zero runtime npm dependencies:** The HTTP `/ping` + RFC 6455 WebSocket bridge server (`src/bridge-server.js`) uses only Node.js built-ins (`http`, `crypto`, `child_process`, `fs`, `os`, `path`).
 - **Hardened Electron sandbox:** `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, strict CSP (`default-src 'self'`), and a minimal typed IPC preload (`src/preload.js`).
 - **No arbitrary command execution:** All macOS actions are strictly validated against allow-listed application directories (`/Applications`, `/System/Applications`), `http`/`https` URL schemes, and hardcoded media/system commands using `execFile` (`shell: false`).
 - **Network controls:** Binds to your Mac's specific LAN IP (never `0.0.0.0`), enforces per-IP rate limiting, and lets you restrict connections to specific device IPs or your private RFC 1918 Wi-Fi subnet inside **Settings**.
@@ -121,5 +120,3 @@ npm run build:dmg
 
 Released under the **[MIT License](LICENSE)**.  
 Created by **Patrick Matthews** at **[Affinity Smart AI (ASAI)](https://affinitysmartai.co.uk)**.
-
-Compatible with the open-source **[Macro Deck](https://macro-deck.app/)** client protocol.

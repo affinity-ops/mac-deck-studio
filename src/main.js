@@ -3,7 +3,7 @@
 const fs = require("fs");
 const path = require("path");
 const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, session, shell, Tray } = require("electron");
-const { MacroDeckBridgeServer, listInstalledApps, listMacShortcuts, PAGES_MENU_ID } = require("./bridge-server");
+const { MacDeckBridgeServer, listInstalledApps, listMacShortcuts, PAGES_MENU_ID } = require("./bridge-server");
 const { MacDeckVoiceEngine } = require("./voice-engine");
 
 const ASAI_WEBSITE_URL = "https://affinitysmartai.co.uk";
@@ -516,7 +516,7 @@ if (!gotSingleInstanceLock) {
       ? path.join(process.resourcesPath, "MacDeckClient.apk")
       : path.join(__dirname, "..", "android-client", "MacDeckClient.apk");
 
-    bridge = new MacroDeckBridgeServer({
+    bridge = new MacDeckBridgeServer({
       dataDir: app.getPath("userData"),
       renderScriptPath: getResourcePath("render_tiles.js"),
       defaultConfigPath: getResourcePath("default_deck_config.json"),
@@ -559,7 +559,7 @@ if (!gotSingleInstanceLock) {
     try {
       await bridge.start();
     } catch (err) {
-      console.error("Failed to start Macro Deck Bridge:", err);
+      console.error("Failed to start Mac Deck Bridge:", err);
     }
 
     try {
