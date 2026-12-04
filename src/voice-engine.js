@@ -418,6 +418,7 @@ class MacDeckVoiceEngine {
     this._activeTimers = []; // [{ id, label, endsAt, handle }]
     this._ringingTimer = null; // { id, label, startedAt }
     this._ringingClearHandle = null;
+    this._cachedOllamaModel = "";
     this._lastResearchUrl = "";
     this._afplayProc = null;
     this._speakAbortResolve = null;
@@ -761,8 +762,10 @@ class MacDeckVoiceEngine {
 
   async saveSettings(next) {
     const prev = { ...this.settings };
+    this._cachedOllamaModel = "";
     this.settings = this._normalizeSettings({ ...this.settings, ...(next || {}) });
     fs.writeFileSync(this.settingsPath, JSON.stringify(this.settings, null, 2) + "\n", { mode: 0o600 });
+    this._prewarmLocalOllama();
 
     if (!this.settings.enabled) {
       this.stopRecognizer();
@@ -826,6 +829,7 @@ class MacDeckVoiceEngine {
 
   start() {
     if (!this.settings.enabled) return;
+    this._prewarmLocalOllama();
     if (this.proc) return;
 
     const mode = this._desiredHelperMode();
@@ -2149,11 +2153,20 @@ class MacDeckVoiceEngine {
     );
   }
 
-  _buildAiSystemPrompt(hasWebContext) {
+  _buildAiSystemPrompt(hasWebContext, compact = false) {
     const now = new Date();
-    const dateStr = now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    const dateStr = now.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
     const timeStr = now.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" });
     const name = this._getAssistantName();
+    if (compact) {
+      return (
+        `You are ${name}, a friendly British voice assistant. Date: ${dateStr}, ${timeStr}. ` +
+        (hasWebContext
+          ? "Use the attached live web results directly to answer. "
+          : "Only state facts you know; never guess unknown brands or recent events. ") +
+        "Reply in 1 to 2 brief spoken sentences (under 35 words). Plain text only, no markdown or lists."
+      );
+    }
     return (
       `You are ${name}, a knowledgeable, friendly British AI voice and research assistant. ` +
       `Current local date and time: ${dateStr}, ${timeStr}. ` +
@@ -2212,10 +2225,11 @@ class MacDeckVoiceEngine {
     if (/^(hello|hi|hey|good morning|good afternoon|good evening|thanks|thank you|cheers|tell me a joke|another joke|how are you|who are you|nice|cool|awesome|great|okay|ok|yes|no|sure)$/.test(norm)) {
       return false;
     }
-    return true;
+    // Only spend network + prompt budget on factual lookups, entities, or live/recent queries
+    return /\b(research|look up|search|find out|check online|latest|today|tonight|now|current|currently|recent|news|price|cost|score|winner|won|stock|crypto|bitcoin|election|release|released|happened|update|2024|2025|2026|who is|who was|what is|what are|where is|when is|when did|tell me about|lankinetix|affinity)\b/i.test(norm);
   }
 
-  async _fetchWebResearchContext(rawQuery) {
+  async _fetchWebResearchContext(rawQuery, maxChars = 1400) {
     const repaired = this._repairQueryEntities(rawQuery);
     const q = String(repaired || "")
       .replace(/^(?:please|can you|could you|would you|what can you tell me about|what do you know about|tell me about|research|look up|find out about|find out|check online for|check online|search online for|search the web for)\s+/i, "")
@@ -2231,11 +2245,11 @@ class MacDeckVoiceEngine {
       const url = `https://www.bing.com/search?q=${encodeURIComponent(q)}&format=rss`;
       const resp = await fetch(url, {
         headers: { "User-Agent": "Mozilla/5.0" },
-        signal: AbortSignal.timeout(3500)
+        signal: AbortSignal.timeout(1800)
       });
       if (!resp.ok) return [];
       const xml = await resp.text();
-      const items = xml.split(/<item>/i).slice(1, 6);
+      const items = xml.split(/<item>/i).slice(1, 5);
       const out = [];
       for (const item of items) {
         const tm = /<title>([\s\S]*?)<\/title>/i.exec(item);
@@ -2245,7 +2259,7 @@ class MacDeckVoiceEngine {
         const desc = dm ? decodeXmlEntities(dm[1]) : "";
         const link = lm ? decodeXmlEntities(lm[1]) : "";
         if ((title || desc) && this._isSnippetRelevant(queryKeywords, title, desc)) {
-          out.push({ text: `[Web: ${title}] ${desc}`.slice(0, 320), url: link });
+          out.push({ text: `[Web: ${title}] ${desc}`.slice(0, 260), url: link });
           if (out.length >= 2) break;
         }
       }
@@ -2254,10 +2268,10 @@ class MacDeckVoiceEngine {
 
     const fetchNews = async () => {
       const url = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-GB&gl=GB&ceid=GB:en`;
-      const resp = await fetch(url, { signal: AbortSignal.timeout(3500) });
+      const resp = await fetch(url, { signal: AbortSignal.timeout(1800) });
       if (!resp.ok) return [];
       const xml = await resp.text();
-      const items = xml.split(/<item>/i).slice(1, 6);
+      const items = xml.split(/<item>/i).slice(1, 5);
       const out = [];
       for (const item of items) {
         const tm = /<title>([\s\S]*?)<\/title>/i.exec(item);
@@ -2268,7 +2282,7 @@ class MacDeckVoiceEngine {
         const link = lm ? decodeXmlEntities(lm[1]) : "";
         if (title && this._isSnippetRelevant(queryKeywords, title, "")) {
           out.push({ text: `[News ${date}] ${title}`, url: link });
-          if (out.length >= 3) break;
+          if (out.length >= 2) break;
         }
       }
       return out;
@@ -2279,8 +2293,8 @@ class MacDeckVoiceEngine {
         "https://en.wikipedia.org/w/api.php?action=query&list=search&srlimit=3&utf8=1&format=json&srsearch=" +
         encodeURIComponent(q);
       const sResp = await fetch(searchUrl, {
-        headers: { "User-Agent": "MacDeckStudio/1.7.2" },
-        signal: AbortSignal.timeout(3500)
+        headers: { "User-Agent": "MacDeckStudio/2.0.0" },
+        signal: AbortSignal.timeout(1800)
       });
       if (!sResp.ok) return [];
       const sData = await sResp.json();
@@ -2293,11 +2307,11 @@ class MacDeckVoiceEngine {
         try {
           const sumResp = await fetch(
             "https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(title.replace(/\s+/g, "_")),
-            { headers: { "User-Agent": "MacDeckStudio/1.7.2" }, signal: AbortSignal.timeout(2500) }
+            { headers: { "User-Agent": "MacDeckStudio/2.0.0" }, signal: AbortSignal.timeout(1400) }
           );
           if (sumResp.ok) {
             const sumData = await sumResp.json();
-            const ext = String((sumData && sumData.extract) || "").replace(/\s+/g, " ").trim().slice(0, 380);
+            const ext = String((sumData && sumData.extract) || "").replace(/\s+/g, " ").trim().slice(0, 300);
             if (ext && this._isSnippetRelevant(queryKeywords, title, ext)) {
               return [{ text: `[Wikipedia: ${title}] ${ext}`, url: pageUrl }];
             }
@@ -2310,14 +2324,14 @@ class MacDeckVoiceEngine {
 
     const fetchDdg = async () => {
       const url = "https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q=" + encodeURIComponent(q);
-      const resp = await fetch(url, { signal: AbortSignal.timeout(2500) });
+      const resp = await fetch(url, { signal: AbortSignal.timeout(1600) });
       if (!resp.ok) return [];
       const d = await resp.json();
       if (d && d.AbstractText && this._isSnippetRelevant(queryKeywords, d.Heading || "", d.AbstractText)) {
-        return [{ text: `[Web Summary] ${String(d.AbstractText).slice(0, 340)}`, url: String(d.AbstractURL || "") }];
+        return [{ text: `[Web Summary] ${String(d.AbstractText).slice(0, 280)}`, url: String(d.AbstractURL || "") }];
       }
       if (d && d.Answer) {
-        return [{ text: `[Instant Answer] ${String(d.Answer).slice(0, 240)}`, url: "" }];
+        return [{ text: `[Instant Answer] ${String(d.Answer).slice(0, 200)}`, url: "" }];
       }
       return [];
     };
@@ -2342,18 +2356,20 @@ class MacDeckVoiceEngine {
       }
     }
 
-    // Fetch clean readable excerpt from the top direct webpage (non-Google-News-wrapper) for deeper facts
-    const directCandidate = ordered.find(
-      (it) => it && it.url && /^https?:\/\//i.test(it.url) && !/news\.google\.com/i.test(it.url) && !/wikipedia\.org/i.test(it.url)
-    );
-    if (directCandidate) {
-      const pageExcerpt = await this._fetchPublicPageExcerpt(directCandidate.url);
-      if (pageExcerpt && this._isSnippetRelevant(queryKeywords, "", pageExcerpt)) {
-        snippets.unshift(`[Page Excerpt: ${new URL(directCandidate.url).hostname}] ${pageExcerpt}`);
+    // Only crawl the top webpage when snippets are thin (saves 2-3s on normal queries)
+    if (snippets.join("\n").length < 180) {
+      const directCandidate = ordered.find(
+        (it) => it && it.url && /^https?:\/\//i.test(it.url) && !/news\.google\.com/i.test(it.url) && !/wikipedia\.org/i.test(it.url)
+      );
+      if (directCandidate) {
+        const pageExcerpt = await this._fetchPublicPageExcerpt(directCandidate.url);
+        if (pageExcerpt && this._isSnippetRelevant(queryKeywords, "", pageExcerpt)) {
+          snippets.unshift(`[Page Excerpt: ${new URL(directCandidate.url).hostname}] ${pageExcerpt}`);
+        }
       }
     }
 
-    const context = snippets.join("\n").slice(0, 1600);
+    const context = snippets.join("\n").slice(0, maxChars);
     return { context, topUrl };
   }
 
@@ -2498,27 +2514,41 @@ class MacDeckVoiceEngine {
     });
   }
 
+  async _resolveLocalOllamaModel() {
+    if (this.settings.aiModel) return this.settings.aiModel;
+    if (this._cachedOllamaModel) return this._cachedOllamaModel;
+    const tagsResp = await this._localOllamaJson("/api/tags", "GET", null, 3000);
+    if (tagsResp.status < 200 || tagsResp.status >= 300) return "";
+    const tagsData = tagsResp.json;
+    const models = Array.isArray(tagsData && tagsData.models) ? tagsData.models : [];
+    if (!models.length) return "";
+    // Prefer smallest installed model for fastest voice replies on CPU
+    models.sort((a, b) => (Number(a.size) || Infinity) - (Number(b.size) || Infinity));
+    this._cachedOllamaModel = String(models[0].name || "");
+    return this._cachedOllamaModel;
+  }
+
+  _prewarmLocalOllama() {
+    if ((this.settings.aiProvider || "off") !== "ollama") return;
+    this._resolveLocalOllamaModel()
+      .then((model) => {
+        if (!model) return;
+        return this._localOllamaJson("/api/chat", "POST", { model, keep_alive: "30m", messages: [] }, 10000);
+      })
+      .catch(() => {});
+  }
+
   async _askLocalOllama(userText, webContext) {
     try {
-      let modelName = this.settings.aiModel || "";
+      const modelName = await this._resolveLocalOllamaModel();
       if (!modelName) {
-        const tagsResp = await this._localOllamaJson("/api/tags", "GET", null, 3000);
-        if (tagsResp.status < 200 || tagsResp.status >= 300) {
-          return { ok: false, error: "Ollama isn't responding locally on port 11434." };
-        }
-        const tagsData = tagsResp.json;
-        const models = Array.isArray(tagsData && tagsData.models) ? tagsData.models : [];
-        if (!models.length) return { ok: false, error: "No local Ollama models found." };
-        // Prefer smallest installed model for fastest voice replies
-        models.sort((a, b) => (Number(a.size) || Infinity) - (Number(b.size) || Infinity));
-        modelName = String(models[0].name || "");
+        return { ok: false, error: "No local Ollama models found on port 11434." };
       }
-      if (!modelName) return { ok: false, error: "No local Ollama model selected." };
 
       const groundedUser = this._buildGroundedUserTurn(userText, webContext);
       const messages = [
-        { role: "system", content: this._buildAiSystemPrompt(Boolean(webContext)) },
-        ...this._chatHistory.slice(-8),
+        { role: "system", content: this._buildAiSystemPrompt(Boolean(webContext), true) },
+        ...this._chatHistory.slice(-4),
         { role: "user", content: groundedUser }
       ];
       const chatResp = await this._localOllamaJson(
@@ -2528,7 +2558,7 @@ class MacDeckVoiceEngine {
           model: modelName,
           stream: false,
           keep_alive: "30m",
-          options: { num_predict: 95, temperature: 0.5 },
+          options: { num_predict: 64, num_ctx: 1024, temperature: 0.5 },
           messages
         },
         32000
@@ -2555,7 +2585,8 @@ class MacDeckVoiceEngine {
 
     let webContext = "";
     if (this._shouldRunWebResearch(userText)) {
-      const research = await this._fetchWebResearchContext(userText);
+      const maxChars = provider === "ollama" ? 480 : 1400;
+      const research = await this._fetchWebResearchContext(userText, maxChars);
       webContext = research.context || "";
       if (research.topUrl) {
         this._lastResearchUrl = research.topUrl;
