@@ -4,6 +4,7 @@ const { execFile, spawn } = require("child_process");
 const crypto = require("crypto");
 const dns = require("dns");
 const fs = require("fs");
+const http = require("http");
 const net = require("net");
 const os = require("os");
 const path = require("path");
@@ -2461,22 +2462,58 @@ class MacDeckVoiceEngine {
     }
   }
 
+  _localOllamaJson(reqPath, method, payloadObj, timeoutMs) {
+    return new Promise((resolve, reject) => {
+      const bodyStr = payloadObj ? JSON.stringify(payloadObj) : null;
+      const headers = { Accept: "application/json" };
+      if (bodyStr !== null) {
+        headers["Content-Type"] = "application/json";
+        headers["Content-Length"] = String(Buffer.byteLength(bodyStr, "utf8"));
+      }
+      const req = http.request(
+        { host: "127.0.0.1", port: 11434, path: reqPath, method, headers, timeout: timeoutMs },
+        (res) => {
+          const chunks = [];
+          let total = 0;
+          res.on("data", (c) => {
+            total += c.length;
+            if (total <= 2 * 1024 * 1024) chunks.push(c);
+          });
+          res.on("end", () => {
+            const raw = Buffer.concat(chunks).toString("utf8");
+            let json = null;
+            try {
+              json = JSON.parse(raw);
+            } catch (_e) { /* non-json */ }
+            resolve({ status: res.statusCode || 0, json, raw });
+          });
+        }
+      );
+      req.on("timeout", () => {
+        req.destroy(new Error("timeout"));
+      });
+      req.on("error", (err) => reject(err));
+      if (bodyStr !== null) req.write(bodyStr);
+      req.end();
+    });
+  }
+
   async _askLocalOllama(userText, webContext) {
     try {
       let modelName = this.settings.aiModel || "";
       if (!modelName) {
-        const tagsResp = await fetch("http://127.0.0.1:11434/api/tags", {
-          signal: AbortSignal.timeout(1500)
-        });
-        if (!tagsResp.ok) return { ok: false, error: "Ollama isn't running locally on port 11434." };
-        const tagsData = await tagsResp.json();
+        const tagsResp = await this._localOllamaJson("/api/tags", "GET", null, 3000);
+        if (tagsResp.status < 200 || tagsResp.status >= 300) {
+          return { ok: false, error: "Ollama isn't responding locally on port 11434." };
+        }
+        const tagsData = tagsResp.json;
         const models = Array.isArray(tagsData && tagsData.models) ? tagsData.models : [];
         if (!models.length) return { ok: false, error: "No local Ollama models found." };
         // Prefer smallest installed model for fastest voice replies
         models.sort((a, b) => (Number(a.size) || Infinity) - (Number(b.size) || Infinity));
         modelName = String(models[0].name || "");
       }
-      if (!modelName) return { ok: false, error: null };
+      if (!modelName) return { ok: false, error: "No local Ollama model selected." };
 
       const groundedUser = this._buildGroundedUserTurn(userText, webContext);
       const messages = [
@@ -2484,26 +2521,31 @@ class MacDeckVoiceEngine {
         ...this._chatHistory.slice(-8),
         { role: "user", content: groundedUser }
       ];
-      const chatResp = await fetch("http://127.0.0.1:11434/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const chatResp = await this._localOllamaJson(
+        "/api/chat",
+        "POST",
+        {
           model: modelName,
           stream: false,
           keep_alive: "30m",
           options: { num_predict: 95, temperature: 0.5 },
           messages
-        }),
-        signal: AbortSignal.timeout(28000)
-      });
-      if (!chatResp.ok) return { ok: false, error: null };
-      const chatData = await chatResp.json();
+        },
+        32000
+      );
+      if (chatResp.status < 200 || chatResp.status >= 300) {
+        return { ok: false, error: `Local Ollama returned status ${chatResp.status}.` };
+      }
+      const chatData = chatResp.json;
       const text = this._cleanSpokenAiText(chatData && chatData.message && chatData.message.content);
-      if (!text) return { ok: false, error: null };
+      if (!text) return { ok: false, error: "Local Ollama returned an empty reply." };
       this._recordChatTurn(userText, text);
       return { ok: true, text, label: webContext ? `Ollama + Web (${modelName})` : `Ollama (${modelName})` };
-    } catch (_e) {
-      return { ok: false, error: null };
+    } catch (err) {
+      const msg = err && err.message === "timeout"
+        ? "Local Ollama took too long to reply. Try asking again in a moment."
+        : "I couldn't reach local Ollama on port 11434. Make sure Ollama is running.";
+      return { ok: false, error: msg };
     }
   }
 
@@ -2915,9 +2957,12 @@ class MacDeckVoiceEngine {
       }
 
       const shortHeard = rawCommand.trim().slice(0, 40);
+      const aiEnabled = (this.settings.aiProvider || "off") !== "off";
       matched = {
         reply: shortHeard
-          ? `I heard ${shortHeard}. Enable an AI Chat Brain in Voice Settings to chat freely, or try a Mac command.`
+          ? (aiEnabled
+            ? `I heard ${shortHeard}, but your AI Brain couldn't reply right now. Try again in a moment.`
+            : `I heard ${shortHeard}. Enable an AI Chat Brain in Voice Settings to chat freely, or try a Mac command.`)
           : `Sorry, I didn't catch that.`,
         actionSummary: "Unrecognized: " + rawCommand,
         keepAwake: null

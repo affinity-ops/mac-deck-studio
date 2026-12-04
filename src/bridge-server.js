@@ -957,16 +957,35 @@ class MacroDeckBridgeServer {
     });
   }
 
-  async _probeOllama() {
-    try {
-      const resp = await fetch("http://127.0.0.1:11434/api/tags", { signal: AbortSignal.timeout(1500) });
-      if (!resp.ok) return { online: false, models: 0 };
-      const data = await resp.json();
-      const count = Array.isArray(data && data.models) ? data.models.length : 0;
-      return { online: true, models: count };
-    } catch (_e) {
-      return { online: false, models: 0 };
-    }
+  _probeOllama() {
+    return new Promise((resolve) => {
+      const req = http.request(
+        { host: "127.0.0.1", port: 11434, path: "/api/tags", method: "GET", timeout: 1500 },
+        (res) => {
+          const chunks = [];
+          res.on("data", (c) => chunks.push(c));
+          res.on("end", () => {
+            if ((res.statusCode || 0) < 200 || (res.statusCode || 0) >= 300) {
+              resolve({ online: false, models: 0 });
+              return;
+            }
+            try {
+              const data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+              const count = Array.isArray(data && data.models) ? data.models.length : 0;
+              resolve({ online: true, models: count });
+            } catch (_e) {
+              resolve({ online: false, models: 0 });
+            }
+          });
+        }
+      );
+      req.on("timeout", () => {
+        req.destroy();
+        resolve({ online: false, models: 0 });
+      });
+      req.on("error", () => resolve({ online: false, models: 0 }));
+      req.end();
+    });
   }
 
   _probeDnd() {
