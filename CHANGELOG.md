@@ -5,6 +5,18 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.2.0] — 2026-12-05
+
+### Added & Improved
+- **Redesigned Echo Ambient Desk Clock & Dynamic Animated Weather Backgrounds (`AmbientOverlayView.java`, `WeatherBackdropView.java`, `WeatherIconView.java`, `MacDeckClient.apk` v2.2.0):**
+  - Replaced the flat black standby clock with an optically centered bold-hours / light-minutes hero clock (`tnum` tabular digits, pulsing weather-tinted colon, live ticking seconds, tracked uppercase date header) plus translucent frosted-glass **Weather**, **Timer**, **Now Playing**, and telemetry pills.
+  - Added hardware-accelerated full-screen animated Canvas weather backgrounds that crossfade automatically with your local conditions and day/night cycle: **Clear Day** (glowing sun, fading sunbeams, bokeh), **Clear Night** (twinkling stars, shooting stars, crescent moon), **Partly Cloudy / Overcast**, **Fog / Mist**, **Drizzle / Rain / Heavy Rain**, **Thunderstorm** (double-flicker sheet flash + branching lightning bolts), and **Snow**.
+  - Added a custom multicolor vector weather icon and **long-press weather pill preview** to cycle through all 9 animated weather scenes on demand.
+- **Enriched Open-Meteo Bridge Weather Telemetry (`src/bridge-server.js`, `src/main.js`, `DeckModels.java`, `DeckWebSocketClient.java`):**
+  - Sends live WMO `WeatherCode`, `WeatherIsDay`, `WeatherFeelsLike`, and daily `WeatherHigh` / `WeatherLow` inside `AMBIENT_STATE`, and automatically refreshes weather when entering Ambient Clock mode.
+
+---
+
 ## [2.1.0] — 2026-12-05
 
 ### Added

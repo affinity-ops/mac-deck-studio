@@ -147,6 +147,13 @@ public final class DeckModels {
         public final String artist;
         public final String weather;
         public final String weatherCity;
+        public final String weatherTemp;
+        public final String weatherDesc;
+        public final int weatherCode;
+        public final int weatherIsDay;
+        public final String weatherFeelsLike;
+        public final String weatherHigh;
+        public final String weatherLow;
         public final int cpuPct;
         public final int ramPct;
         public final String frontApp;
@@ -162,6 +169,13 @@ public final class DeckModels {
             String artist,
             String weather,
             String weatherCity,
+            String weatherTemp,
+            String weatherDesc,
+            int weatherCode,
+            int weatherIsDay,
+            String weatherFeelsLike,
+            String weatherHigh,
+            String weatherLow,
             int cpuPct,
             int ramPct,
             String frontApp,
@@ -176,6 +190,13 @@ public final class DeckModels {
             this.artist = artist != null ? artist : "";
             this.weather = weather != null ? weather : "";
             this.weatherCity = weatherCity != null ? weatherCity : "";
+            this.weatherTemp = weatherTemp != null ? weatherTemp : "";
+            this.weatherDesc = weatherDesc != null ? weatherDesc : "";
+            this.weatherCode = weatherCode;
+            this.weatherIsDay = weatherIsDay;
+            this.weatherFeelsLike = weatherFeelsLike != null ? weatherFeelsLike : "";
+            this.weatherHigh = weatherHigh != null ? weatherHigh : "";
+            this.weatherLow = weatherLow != null ? weatherLow : "";
             this.cpuPct = clamp(cpuPct, 0, 100);
             this.ramPct = clamp(ramPct, 0, 100);
             this.frontApp = frontApp != null ? frontApp : "";

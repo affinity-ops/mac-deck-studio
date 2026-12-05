@@ -847,7 +847,7 @@ class MacDeckBridgeServer {
     this.getVoiceSnapshot = options.getVoiceSnapshot || (() => null);
     this.onNetworkChange = options.onNetworkChange || (() => {});
     this.clientApkPath = options.clientApkPath || null;
-    this.clientApkVersion = options.clientApkVersion || "2.0.0";
+    this.clientApkVersion = options.clientApkVersion || "2.2.0";
     this._bonjourProc = null;
     this._savedMicVolume = 80;
     this._weatherFetchedAt = 0;
@@ -908,7 +908,12 @@ class MacDeckBridgeServer {
       dndActive: false,
       weatherTemp: "",
       weatherDesc: "",
-      weatherCity: ""
+      weatherCity: "",
+      weatherCode: -1,
+      weatherIsDay: null,
+      weatherFeelsLike: "",
+      weatherHigh: "",
+      weatherLow: ""
     };
     this._liveTimer = null;
     this._appWatchTimer = null;
@@ -1059,23 +1064,39 @@ class MacDeckBridgeServer {
         }
       }
       const loc = this._cachedGeo;
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(loc.lat)}&longitude=${encodeURIComponent(loc.lon)}&current=temperature_2m,weather_code&timezone=auto`;
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(loc.lat)}&longitude=${encodeURIComponent(loc.lon)}&current=temperature_2m,apparent_temperature,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto`;
       const resp = await fetch(url, { signal: AbortSignal.timeout(4000) });
       if (!resp.ok) return;
       const data = await resp.json();
       const cur = data && data.current;
       if (!cur) return;
       const temp = Math.round(Number(cur.temperature_2m));
-      const code = Number(cur.weather_code);
+      const code = Number.isFinite(Number(cur.weather_code)) ? Number(cur.weather_code) : -1;
+      const isDay = cur.is_day === 1 ? true : (cur.is_day === 0 ? false : null);
+      const feelsNum = Number(cur.apparent_temperature);
+      const daily = data && data.daily;
+      const hiNum = daily && Array.isArray(daily.temperature_2m_max) ? Number(daily.temperature_2m_max[0]) : NaN;
+      const loNum = daily && Array.isArray(daily.temperature_2m_min) ? Number(daily.temperature_2m_min[0]) : NaN;
       const descMap = {
         0: "Clear", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
-        45: "Foggy", 48: "Fog", 51: "Light drizzle", 53: "Drizzle", 55: "Drizzle",
-        61: "Light rain", 63: "Rain", 65: "Heavy rain", 71: "Light snow",
-        73: "Snow", 80: "Showers", 81: "Showers", 82: "Heavy showers", 95: "Storm"
+        45: "Foggy", 48: "Rime fog",
+        51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle",
+        56: "Freezing drizzle", 57: "Freezing drizzle",
+        61: "Light rain", 63: "Rain", 65: "Heavy rain",
+        66: "Freezing rain", 67: "Freezing rain",
+        71: "Light snow", 73: "Snow", 75: "Heavy snow", 77: "Snow grains",
+        80: "Light showers", 81: "Showers", 82: "Heavy showers",
+        85: "Snow showers", 86: "Heavy snow",
+        95: "Thunderstorm", 96: "Storm & hail", 99: "Severe storm"
       };
-      this.liveState.weatherTemp = `${temp}°C`;
+      this.liveState.weatherTemp = Number.isFinite(temp) ? `${temp}°C` : "";
       this.liveState.weatherDesc = descMap[code] || "Mixed";
       this.liveState.weatherCity = loc.city;
+      this.liveState.weatherCode = code;
+      this.liveState.weatherIsDay = isDay;
+      this.liveState.weatherFeelsLike = Number.isFinite(feelsNum) ? `${Math.round(feelsNum)}°C` : "";
+      this.liveState.weatherHigh = Number.isFinite(hiNum) ? `${Math.round(hiNum)}°` : "";
+      this.liveState.weatherLow = Number.isFinite(loNum) ? `${Math.round(loNum)}°` : "";
       this._weatherFetchedAt = now;
     } catch (_e) {
       // Keep last cached weather
@@ -1846,6 +1867,13 @@ class MacDeckBridgeServer {
       Artist: this.liveState.artist || "",
       Weather: weatherText,
       WeatherCity: this.liveState.weatherCity || "",
+      WeatherTemp: this.liveState.weatherTemp || "",
+      WeatherDesc: this.liveState.weatherDesc || "",
+      WeatherCode: Number.isFinite(this.liveState.weatherCode) ? this.liveState.weatherCode : -1,
+      WeatherIsDay: this.liveState.weatherIsDay === null ? -1 : (this.liveState.weatherIsDay ? 1 : 0),
+      WeatherFeelsLike: this.liveState.weatherFeelsLike || "",
+      WeatherHigh: this.liveState.weatherHigh || "",
+      WeatherLow: this.liveState.weatherLow || "",
       CpuPct: this.liveState.cpuPct,
       RamPct: this.liveState.ramPct,
       FrontApp: this._lastFrontApp || "",
@@ -1900,6 +1928,9 @@ class MacDeckBridgeServer {
       } catch (_e) {
         this.activeClients.delete(client);
       }
+    }
+    if (sent > 0) {
+      this._refreshAndPushAmbient().catch(() => {});
     }
     return sent;
   }
