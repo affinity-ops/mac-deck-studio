@@ -186,6 +186,7 @@
     settingsUsbDirectMode: document.getElementById("settingsUsbDirectMode"),
     settingsDeckTheme: document.getElementById("settingsDeckTheme"),
     settingsAmbientTimeout: document.getElementById("settingsAmbientTimeout"),
+    settingsWeatherLocation: document.getElementById("settingsWeatherLocation"),
     settingsGridPreset: document.getElementById("settingsGridPreset"),
     settingsPort: document.getElementById("settingsPort"),
     settingsOpenAtLogin: document.getElementById("settingsOpenAtLogin"),
@@ -1651,6 +1652,7 @@
     els.settingsUsbDirectMode.checked = s.usbDirectMode !== false;
     if (els.settingsDeckTheme) els.settingsDeckTheme.value = s.deckTheme || "obsidian";
     if (els.settingsAmbientTimeout) els.settingsAmbientTimeout.value = String(s.ambientTimeoutSec ?? 300);
+    if (els.settingsWeatherLocation) els.settingsWeatherLocation.value = s.weatherLocation || "";
     els.settingsPort.value = String(s.port || 8191);
     els.settingsOpenAtLogin.checked = Boolean(s.openAtLogin);
     if (state.config && state.config.grid) {
@@ -2479,6 +2481,7 @@
           usbDirectMode: els.settingsUsbDirectMode.checked,
           deckTheme: els.settingsDeckTheme ? els.settingsDeckTheme.value : "obsidian",
           ambientTimeoutSec: els.settingsAmbientTimeout ? Number.parseInt(els.settingsAmbientTimeout.value, 10) : 300,
+          weatherLocation: els.settingsWeatherLocation ? els.settingsWeatherLocation.value.trim() : "",
           port,
           openAtLogin: els.settingsOpenAtLogin.checked
         });

@@ -1040,27 +1040,56 @@ class MacDeckBridgeServer {
 
   async _probeWeather(force = false) {
     const now = Date.now();
-    if (!force && this._weatherFetchedAt && (now - this._weatherFetchedAt) < 15 * 60 * 1000 && this.liveState.weatherTemp) {
+    const configuredLoc = String((this.settings && this.settings.weatherLocation) || "").trim();
+    const geoStale = !this._cachedGeo
+      || this._cachedGeo.query !== configuredLoc
+      || (now - this._cachedGeo.fetchedAt) > 6 * 60 * 60 * 1000;
+    if (!force && !geoStale && this._weatherFetchedAt && (now - this._weatherFetchedAt) < 15 * 60 * 1000 && this.liveState.weatherTemp) {
       return;
     }
     try {
-      if (!this._cachedGeo || (now - this._cachedGeo.fetchedAt) > 6 * 60 * 60 * 1000) {
-        for (const u of ["https://ipwho.is/", "https://ipapi.co/json/"]) {
+      if (geoStale) {
+        let resolved = null;
+        if (configuredLoc) {
           try {
-            const gr = await fetch(u, { signal: AbortSignal.timeout(3000) });
-            if (!gr.ok) continue;
-            const d = await gr.json();
-            const lat = Number(d && d.latitude);
-            const lon = Number(d && d.longitude);
-            const city = String((d && d.city) || "").trim();
-            if (Number.isFinite(lat) && Number.isFinite(lon) && city) {
-              this._cachedGeo = { city, lat, lon, fetchedAt: now };
-              break;
+            const gUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(configuredLoc)}&count=1&language=en&format=json`;
+            const gr = await fetch(gUrl, { signal: AbortSignal.timeout(4500) });
+            if (gr.ok) {
+              const gd = await gr.json();
+              const hit = gd && Array.isArray(gd.results) ? gd.results[0] : null;
+              if (hit && Number.isFinite(Number(hit.latitude)) && Number.isFinite(Number(hit.longitude))) {
+                resolved = {
+                  city: String(hit.name || configuredLoc).trim(),
+                  lat: Number(hit.latitude),
+                  lon: Number(hit.longitude),
+                  query: configuredLoc,
+                  fetchedAt: now
+                };
+              }
             }
-          } catch (_e) { /* next */ }
+          } catch (_e) { /* fall through */ }
         }
-        if (!this._cachedGeo) {
-          this._cachedGeo = { city: "London", lat: 51.5072, lon: -0.1276, fetchedAt: now };
+        if (!resolved) {
+          for (const u of ["https://ipwho.is/", "https://ipapi.co/json/"]) {
+            try {
+              const gr = await fetch(u, { signal: AbortSignal.timeout(4500) });
+              if (!gr.ok) continue;
+              const d = await gr.json();
+              if (d && d.success === false) continue;
+              const lat = Number(d && d.latitude);
+              const lon = Number(d && d.longitude);
+              const city = String((d && d.city) || "").trim();
+              if (Number.isFinite(lat) && Number.isFinite(lon) && city) {
+                resolved = { city, lat, lon, query: configuredLoc, fetchedAt: now };
+                break;
+              }
+            } catch (_e) { /* next */ }
+          }
+        }
+        if (resolved) {
+          this._cachedGeo = resolved;
+        } else if (!this._cachedGeo) {
+          this._cachedGeo = { city: configuredLoc || "London", lat: 51.5072, lon: -0.1276, query: configuredLoc, fetchedAt: now };
         }
       }
       const loc = this._cachedGeo;
@@ -1419,6 +1448,9 @@ class MacDeckBridgeServer {
         if (s && typeof s === "object") {
           const theme = ALLOWED_DECK_THEMES.has(s.deckTheme) ? s.deckTheme : "obsidian";
           const amb = Number.parseInt(s.ambientTimeoutSec, 10);
+          const weatherLocation = typeof s.weatherLocation === "string"
+            ? s.weatherLocation.replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 80)
+            : "";
           return {
             port: Number.parseInt(s.port, 10) || 8191,
             allowedIps: Array.isArray(s.allowedIps) ? s.allowedIps.filter((ip) => IPV4_RE.test(ip)) : [],
@@ -1426,7 +1458,8 @@ class MacDeckBridgeServer {
             autoPairAllowedIp: s.autoPairAllowedIp !== false,
             usbDirectMode: s.usbDirectMode !== false,
             deckTheme: theme,
-            ambientTimeoutSec: Number.isFinite(amb) && amb >= 0 && amb <= 3600 ? amb : 300
+            ambientTimeoutSec: Number.isFinite(amb) && amb >= 0 && amb <= 3600 ? amb : 300,
+            weatherLocation
           };
         }
       } catch (_e) {
@@ -1440,7 +1473,8 @@ class MacDeckBridgeServer {
       autoPairAllowedIp: true,
       usbDirectMode: true,
       deckTheme: "obsidian",
-      ambientTimeoutSec: 300
+      ambientTimeoutSec: 300,
+      weatherLocation: ""
     };
     fs.writeFileSync(this.settingsPath, JSON.stringify(defaults, null, 2) + "\n", { mode: 0o600 });
     return defaults;
@@ -1682,7 +1716,11 @@ class MacDeckBridgeServer {
     const ambientTimeoutSec = Number.isFinite(parsedAmb) && parsedAmb >= 0 && parsedAmb <= 3600
       ? parsedAmb
       : (this.settings.ambientTimeoutSec ?? 300);
+    const weatherLocation = typeof nextSettings.weatherLocation === "string"
+      ? nextSettings.weatherLocation.replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 80)
+      : (this.settings.weatherLocation || "");
     const appearanceChanged = deckTheme !== this.settings.deckTheme || ambientTimeoutSec !== this.settings.ambientTimeoutSec;
+    const weatherLocChanged = weatherLocation !== (this.settings.weatherLocation || "");
     this.settings = {
       port,
       allowedIps,
@@ -1690,9 +1728,18 @@ class MacDeckBridgeServer {
       autoPairAllowedIp: nextSettings.autoPairAllowedIp !== false,
       usbDirectMode: nextSettings.usbDirectMode !== false,
       deckTheme,
-      ambientTimeoutSec
+      ambientTimeoutSec,
+      weatherLocation
     };
     fs.writeFileSync(this.settingsPath, JSON.stringify(this.settings, null, 2) + "\n", { mode: 0o600 });
+    if (weatherLocChanged) {
+      this._cachedGeo = null;
+      this._weatherFetchedAt = 0;
+      this._probeWeather(true).then(() => {
+        this.broadcastAmbientState();
+        this._tickLiveWidgets(true).catch(() => {});
+      }).catch(() => {});
+    }
     if (portChanged) {
       this._reversedSerials.clear();
       await this.restart();
