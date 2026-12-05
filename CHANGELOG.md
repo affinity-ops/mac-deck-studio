@@ -5,6 +5,25 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.1.0] — 2026-12-05
+
+### Added
+- **Echo-First Live Status Monitors & Dynamic `__status__` Pages (`src/status-monitor.js`, `src/bridge-server.js`, `src/voice-engine.js`):**
+  - Monitor real websites/APIs (HTTP status + latency ms), home-lab LAN services & TCP ports, read-only Git project folders (branch + uncommitted count), running Mac apps, and built-in **Mac Health** (CPU, `vm_stat` RAM, free disk GB, thermal state).
+  - Hands-free Echo Show 5 voice commands (*"Hey Echo, check my apps"*, *"Hey Echo, what's the status of Mac Health?"*, *"Hey Echo, is Ollama online?"*) immediately flip your Echo Show 5 onto a colour-coded live Status Page and speak the real status aloud via Piper TTS.
+- **Pages Home Hub Startup Screen (`src/bridge-server.js`):**
+  - Connected Echo Show 5 devices now land directly on the **Pages Home Hub (`__pages__`)** displaying all deck pages alongside a built-in teal **Status Board** tile for instant one-tap status checks without touching Mac Deck Studio.
+- **Bundled Antigravity & Claude MCP Bridge (`mcp/mac-deck-mcp.js`):**
+  - Zero-dependency stdio MCP server exposing `deck_show_status_page`, `deck_notify`, `deck_check_monitors`, `deck_switch_page`, `deck_get_info`, and `deck_stop_speaking` so **Google Antigravity**, **Claude Desktop**, **Claude Code**, and **Cursor** can push live build/approval status pages and voice alerts to your Echo Show 5.
+- **In-App `Status & AI` Panel (`src/renderer/index.html`, `studio.js`, `studio.css`, `src/main.js`, `src/preload.js`):**
+  - Dedicated 3-tab panel in Mac Deck Studio's top toolbar for managing Status Monitors, copying ready-to-paste MCP config JSON + sending a test Echo status push, and monitoring local Ollama desk helpers (strictly read-only / zero code edits).
+- **Loopback Plugin Push API & Frameless Floating macOS HUD (`src/bridge-server.js`, `src/hud/`):**
+  - Strictly local (`127.0.0.1`/`::1`) Bearer `.bridge_token`-authenticated HTTP endpoints (`/api/v1/info`, `/api/v1/monitors`, `/api/v1/status-page`, `/api/v1/page`, `/api/v1/chime`, `/api/v1/tile-state`, `/api/v1/toast`, `/api/v1/speak`, `/api/v1/speak/stop`, `/api/v1/hud`) plus an always-on-top floating macOS HUD panel.
+- **AI Mission Control Live Telemetry Widgets (`src/bridge-server.js`):**
+  - Added **AI Speed (`runner_tps`)**, **AI Model (`runner_model`)**, **AI VRAM (`runner_vram`)**, **AI Control (`runner_status`)**, and **Custom Live (`external_slot`)** dynamic widgets.
+
+---
+
 ## [2.0.0] — 2026-12-04
 
 ### Added

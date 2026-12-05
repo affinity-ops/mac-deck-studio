@@ -7,10 +7,12 @@ const http = require("http");
 const os = require("os");
 const path = require("path");
 const { URL } = require("url");
+const { StatusMonitorService } = require("./status-monitor");
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MAX_WS_PAYLOAD_BYTES = 65536;
 const PAGES_MENU_ID = "__pages__";
+const STATUS_PAGE_ID = "__status__";
 const MAX_CUSTOM_ICON_BYTES = 5 * 1024 * 1024;
 
 const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
@@ -18,6 +20,9 @@ const PAGE_NAME_RE = /^[a-zA-Z0-9_-]{1,32}$/;
 const SYMBOL_NAME_RE = /^[a-zA-Z0-9._-]{1,64}$/;
 const CUSTOM_ICON_RE = /^icon_[0-9a-f]{16}\.(png|jpe?g|webp|gif)$/i;
 const IPV4_RE = /^(?:\d{1,3}\.){3}\d{1,3}$/;
+const EXTERNAL_SLOT_ID_RE = /^[a-zA-Z0-9._-]{1,48}$/;
+const MAX_PUSH_BODY_BYTES = 65536;
+const EXTERNAL_STATE_STALE_MS = 30000;
 
 // Hardcoded macOS virtual key codes (HIToolbox/Events.h) — zero user strings reach AppleScript.
 const MAC_KEY_CODES = {
@@ -61,7 +66,12 @@ const LIVE_WIDGETS_META = [
   { widget: "mic_mute", label: "Mac Mic", color: "#0F766E", symbol: "mic.fill", description: "Live Mac microphone mute state (tap to mute/unmute)" },
   { widget: "ollama_status", label: "Ollama AI", color: "#7C3AED", symbol: "sparkles", description: "Live local Ollama AI status & model count (tap to open)" },
   { widget: "dnd_status", label: "Focus / DND", color: "#4F46E5", symbol: "moon.fill", description: "Live Focus / Do Not Disturb indicator (tap to toggle)" },
-  { widget: "weather", label: "Weather", color: "#0284C7", symbol: "cloud.sun.fill", description: "Live local temperature & conditions (tap to refresh)" }
+  { widget: "weather", label: "Weather", color: "#0284C7", symbol: "cloud.sun.fill", description: "Live local temperature & conditions (tap to refresh)" },
+  { widget: "runner_tps", label: "AI Speed", color: "#16A34A", symbol: "bolt.fill", description: "Live Ollama Tokens/Sec from Deck Runner (tap for dashboard)" },
+  { widget: "runner_model", label: "AI Model", color: "#2563EB", symbol: "sparkles", description: "Currently loaded Ollama model & size (tap for dashboard)" },
+  { widget: "runner_vram", label: "AI VRAM", color: "#0F766E", symbol: "cpu", description: "Unified Memory / VRAM load & thermal status" },
+  { widget: "runner_status", label: "AI Control", color: "#1E293B", symbol: "stop.circle.fill", description: "Active AI pipeline status — turns red to Abort on tap" },
+  { widget: "external_slot", label: "Custom Live", color: "#475569", symbol: "antenna.radiowaves.left.and.right", description: "Custom live tile updated by local daemons via Push API" }
 ];
 
 const ALLOWED_LIVE_WIDGETS = new Set(LIVE_WIDGETS_META.map((w) => w.widget));
@@ -99,6 +109,7 @@ const MEDIA_ACTIONS_META = [
   { cmd: "screenshot", label: "Screenshot Tool", symbol: "camera.fill", color: "#0284C7" },
   { cmd: "sleep_display", label: "Sleep Display", symbol: "moon.fill", color: "#1E293B" },
   { cmd: "ambient_clock", label: "Ambient Clock", symbol: "clock.fill", color: "#1E293B" },
+  { cmd: "status_board", label: "Status Board", symbol: "cpu", color: "#0F766E" },
   { cmd: "voice_listen", label: "Push to Talk", symbol: "mic.fill", color: "#0A84FF" },
   { cmd: "voice_pause", label: "Pause Mic", symbol: "mic.slash.fill", color: "#D97706" },
   { cmd: "voice_stop", label: "Stop Speaking", symbol: "stop.circle.fill", color: "#DC2626" },
@@ -186,6 +197,7 @@ const MEDIA_COMMANDS = {
   screenshot: ["/usr/bin/open", ["-a", "/System/Applications/Utilities/Screenshot.app"]],
   sleep_display: ["/usr/bin/pmset", ["displaysleepnow"]],
   ambient_clock: null,
+  status_board: null,
   voice_listen: null,
   voice_pause: null,
   voice_stop: null,
@@ -496,6 +508,13 @@ function validateAction(act, validPageNames, allowMulti = true) {
     const widget = String(act.widget || "").trim();
     if (!ALLOWED_LIVE_WIDGETS.has(widget)) {
       throw new Error("Unsupported live widget: " + widget);
+    }
+    if (widget === "external_slot") {
+      const slotId = String(act.slotId || "default").trim();
+      if (!EXTERNAL_SLOT_ID_RE.test(slotId)) {
+        throw new Error("Custom live Slot ID must be 1-48 letters, digits, ., _, or -");
+      }
+      return { type: "live", widget, slotId };
     }
     return { type: "live", widget };
   }
@@ -821,6 +840,8 @@ class MacDeckBridgeServer {
     this.onVoiceTrigger = options.onVoiceTrigger || (() => {});
     this.onVoicePauseToggle = options.onVoicePauseToggle || (() => {});
     this.onVoiceStopSpeaking = options.onVoiceStopSpeaking || (() => {});
+    this.onVoiceSpeak = options.onVoiceSpeak || null;
+    this.onHudUpdate = options.onHudUpdate || null;
     this.onVoiceDismissTimer = options.onVoiceDismissTimer || (() => {});
     this.onEchoChime = options.onEchoChime || (() => {});
     this.getVoiceSnapshot = options.getVoiceSnapshot || (() => null);
@@ -843,12 +864,19 @@ class MacDeckBridgeServer {
 
     this.machineName = (os.hostname() || "Mac-Deck-Studio").split(".")[0];
     this.tileCache = new TileCache(path.join(this.dataDir, ".tile_cache"), this.renderScriptPath, this.customIconsDir);
+    this.statusMonitor = new StatusMonitorService(this.dataDir);
     this.token = this._loadOrCreateToken();
     this.pairedClients = this._loadPairedClients();
-    this.settings = this._loadSettings(options.initialAllowedIp || "192.168.0.129");
+    this.settings = this._loadSettings(options.initialAllowedIp || null);
     this.config = this._loadInitialConfig();
     this.httpLimiter = new RateLimiter(80, 10000);
+    this.pushLimiter = new RateLimiter(180, 10000);
     this.actionLimiter = new RateLimiter(30, 5000);
+    this.externalTileStates = new Map();
+    this.runnerPort = 8195;
+    this._extPushTimer = null;
+    this._extPushInFlight = false;
+    this._extPushPending = false;
     this.activeClients = new Set();
     this.lastEvent = "Ready";
     this.lanServer = null;
@@ -1275,6 +1303,45 @@ class MacDeckBridgeServer {
         subText: this.liveState.weatherDesc || "Tap to update"
       };
     }
+    if (
+      widget === "runner_tps" ||
+      widget === "runner_model" ||
+      widget === "runner_vram" ||
+      widget === "runner_status" ||
+      widget === "external_slot"
+    ) {
+      const stateKey = widget === "external_slot"
+        ? "external:" + String((btn.action && btn.action.slotId) || "default")
+        : widget;
+      const ext = this.externalTileStates.get(stateKey);
+      const isFresh = Boolean(ext && (Date.now() - ext.updatedAt) <= EXTERNAL_STATE_STALE_MS);
+      if (isFresh) {
+        return {
+          label: ext.label || btn.label || "AI",
+          color: ext.color || btn.color || "#1E293B",
+          bigText: ext.bigText || "READY",
+          subText: ext.subText || ""
+        };
+      }
+      if (widget === "runner_tps") {
+        return { label: btn.label || "AI Speed", color: "#334155", bigText: "-- t/s", subText: "Runner idle" };
+      }
+      if (widget === "runner_model") {
+        return { label: btn.label || "AI Model", color: "#334155", bigText: "NONE", subText: "Not loaded" };
+      }
+      if (widget === "runner_vram") {
+        return { label: btn.label || "AI VRAM", color: "#334155", bigText: "-- GB", subText: "Waiting..." };
+      }
+      if (widget === "runner_status") {
+        return { label: btn.label || "AI Control", color: "#1E293B", bigText: "OFFLINE", subText: "Start runner" };
+      }
+      return {
+        label: btn.label || "Custom Live",
+        color: btn.color || "#475569",
+        bigText: "WAIT",
+        subText: String((btn.action && btn.action.slotId) || "default").slice(0, 18)
+      };
+    }
     return null;
   }
 
@@ -1286,7 +1353,11 @@ class MacDeckBridgeServer {
         if (dyn) return dyn;
       }
     }
-    return this.tileCache.getIconBase64(btn);
+    if (btn && (btn.bigText || btn.subText || (btn.action && btn.action.type === "status_cmd"))) {
+      const dyn = this.tileCache.getDynamicBase64(btn);
+      if (dyn) return dyn;
+    }
+    return this.tileCache.getIconBase64(btn) || this.tileCache.getDynamicBase64(btn);
   }
 
   _loadOrCreateToken() {
@@ -1371,8 +1442,10 @@ class MacDeckBridgeServer {
   _virtualPagesButtons() {
     const rows = this.config.grid.rows;
     const cols = this.config.grid.columns;
-    const pageNames = Object.keys(this.config.pages).slice(0, rows * cols);
-    return pageNames.map((pname, idx) => {
+    const maxSlots = Math.max(1, rows * cols);
+    // Reserve one slot on the Pages Home Hub for the built-in Live Status Board tile
+    const pageNames = Object.keys(this.config.pages).slice(0, Math.max(0, maxSlots - 1));
+    const buttons = pageNames.map((pname, idx) => {
       const r = Math.floor(idx / cols);
       const c = idx % cols;
       const low = pname.toLowerCase();
@@ -1382,6 +1455,7 @@ class MacDeckBridgeServer {
       else if (/creat|art|design|photo/.test(low)) symbol = "paintbrush.fill";
       else if (/dev|code|term/.test(low)) symbol = "terminal.fill";
       else if (/music|media|audio|video/.test(low)) symbol = "music.note";
+      else if (/ai|mission|status/.test(low)) symbol = "sparkles";
       const label = pname.replace(/[-_]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase()).slice(0, 14);
       return {
         row: r,
@@ -1392,6 +1466,19 @@ class MacDeckBridgeServer {
         action: { type: "page", page: pname }
       };
     });
+
+    const statusIdx = buttons.length;
+    if (statusIdx < maxSlots) {
+      buttons.push({
+        row: Math.floor(statusIdx / cols),
+        col: statusIdx % cols,
+        label: "Status Board",
+        color: "#0F766E",
+        symbol: "cpu",
+        action: { type: "media", cmd: "status_board" }
+      });
+    }
+    return buttons;
   }
 
   async renderAllTiles() {
@@ -1665,15 +1752,60 @@ class MacDeckBridgeServer {
     };
   }
 
+  async _pushStatusPageToEcho(pageObj, { speak = false, chime = false } = {}) {
+    if (!pageObj || !Array.isArray(pageObj.buttons)) return { synced: 0, page: pageObj };
+    await this.tileCache.ensureDynamicSpecs(pageObj.buttons);
+    const synced = this.broadcastDeckUpdate(STATUS_PAGE_ID);
+    this.lastEvent = `Status: ${pageObj.title}`;
+    this.onChange();
+    if (chime && this.onEchoChime) {
+      this.onEchoChime();
+    }
+    if (speak && pageObj.summary && this.onVoiceSpeak) {
+      Promise.resolve(this.onVoiceSpeak(pageObj.summary, true)).catch(() => {});
+    }
+    return { synced, page: pageObj };
+  }
+
+  async showStatusOverview({ speak = false, chime = false } = {}) {
+    const results = await this.statusMonitor.checkAllMonitors();
+    const pageObj = this.statusMonitor.buildOverviewPage(results);
+    const res = await this._pushStatusPageToEcho(pageObj, { speak, chime });
+    return { ...res, results };
+  }
+
+  async showStatusDetail(monitorId, { speak = false, chime = false } = {}) {
+    const result = await this.statusMonitor.checkMonitor(monitorId);
+    const pageObj = this.statusMonitor.buildDetailPage(result);
+    const res = await this._pushStatusPageToEcho(pageObj, { speak, chime });
+    return { ...res, result };
+  }
+
+  async showExternalStatusPage(payload) {
+    const pageObj = this.statusMonitor.buildExternalStatusPage(payload || {});
+    const res = await this._pushStatusPageToEcho(pageObj, {
+      speak: Boolean(payload && payload.speak),
+      chime: Boolean(payload && payload.chime)
+    });
+    if (payload && payload.toast) {
+      this.broadcastToast(String(payload.toast).slice(0, 120), payload.overallStatus === "error");
+    }
+    return res;
+  }
+
   _buildButtonsMessage(pageName) {
     const pageNames = Object.keys(this.config.pages || {});
     const resolvedPage = pageName === PAGES_MENU_ID
       ? PAGES_MENU_ID
-      : (this.config.pages[pageName] ? pageName : this.config.default_page);
+      : (pageName === STATUS_PAGE_ID
+          ? STATUS_PAGE_ID
+          : (this.config.pages[pageName] ? pageName : this.config.default_page));
     const buttons = resolvedPage === PAGES_MENU_ID
       ? this._virtualPagesButtons()
-      : (this.config.pages[resolvedPage] || []);
-    const pageIndex = resolvedPage === PAGES_MENU_ID ? -1 : pageNames.indexOf(resolvedPage);
+      : (resolvedPage === STATUS_PAGE_ID
+          ? this.statusMonitor.getActiveButtons()
+          : (this.config.pages[resolvedPage] || []));
+    const pageIndex = (resolvedPage === PAGES_MENU_ID || resolvedPage === STATUS_PAGE_ID) ? -1 : pageNames.indexOf(resolvedPage);
     return {
       Method: "GET_BUTTONS",
       CurrentPage: resolvedPage,
@@ -1794,9 +1926,9 @@ class MacDeckBridgeServer {
   broadcastDeckUpdate(targetPage) {
     let sent = 0;
     for (const client of Array.from(this.activeClients)) {
-      if (targetPage && (targetPage === PAGES_MENU_ID || this.config.pages[targetPage])) {
+      if (targetPage && (targetPage === PAGES_MENU_ID || targetPage === STATUS_PAGE_ID || this.config.pages[targetPage])) {
         client.currentPage = targetPage;
-      } else if (client.currentPage !== PAGES_MENU_ID && !this.config.pages[client.currentPage]) {
+      } else if (client.currentPage !== PAGES_MENU_ID && client.currentPage !== STATUS_PAGE_ID && !this.config.pages[client.currentPage]) {
         client.currentPage = this.config.default_page;
       }
       try {
@@ -1813,7 +1945,9 @@ class MacDeckBridgeServer {
   findButton(pageName, row, col) {
     const list = pageName === PAGES_MENU_ID
       ? this._virtualPagesButtons()
-      : (this.config.pages[pageName] || []);
+      : (pageName === STATUS_PAGE_ID
+          ? this.statusMonitor.getActiveButtons()
+          : (this.config.pages[pageName] || []));
     return list.find((b) => b.row === row && b.col === col) || null;
   }
 
@@ -1990,6 +2124,34 @@ class MacDeckBridgeServer {
       await this._tickLiveWidgets(true);
       return { ok: true, label: this.liveState.weatherTemp ? `Weather: ${this.liveState.weatherTemp}` : "Refreshed Weather" };
     }
+    if (widget === "runner_status") {
+      const ext = this.externalTileStates.get("runner_status");
+      const isFresh = Boolean(ext && (Date.now() - ext.updatedAt) <= EXTERNAL_STATE_STALE_MS);
+      if (isFresh && ext.active) {
+        try {
+          await fetch(`http://127.0.0.1:${this.runnerPort}/api/abort`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "{}",
+            signal: AbortSignal.timeout(3000)
+          });
+          this.onVoiceStopSpeaking();
+          return { ok: true, label: "Aborted active AI run" };
+        } catch (_e) {
+          return { ok: false, label: "Could not reach Deck Runner to abort" };
+        }
+      }
+      execFile("/usr/bin/open", [`http://127.0.0.1:${this.runnerPort}/`], () => {});
+      return { ok: true, label: "Opened AI Mission Control" };
+    }
+    if (widget === "runner_tps" || widget === "runner_model" || widget === "runner_vram") {
+      execFile("/usr/bin/open", [`http://127.0.0.1:${this.runnerPort}/`], () => {});
+      return { ok: true, label: "Opened AI Mission Control" };
+    }
+    if (widget === "external_slot") {
+      await this._tickLiveWidgets(true);
+      return { ok: true, label: "Refreshed Custom Tile" };
+    }
     await this._tickLiveWidgets(true);
     return { ok: true, label: "Refreshed Live Tile" };
   }
@@ -1997,9 +2159,32 @@ class MacDeckBridgeServer {
   async _execSingleAction(action, currentPage) {
     if (!action || typeof action !== "object") return { nextPage: currentPage, warning: null };
 
+    if (action.type === "status_cmd") {
+      if (action.cmd === "detail" && action.monitorId) {
+        await this.showStatusDetail(action.monitorId, { speak: true });
+        return { nextPage: STATUS_PAGE_ID, warning: null };
+      }
+      if (action.cmd === "refresh_detail" && action.monitorId) {
+        await this.showStatusDetail(action.monitorId, { speak: false });
+        return { nextPage: STATUS_PAGE_ID, warning: null };
+      }
+      if (action.cmd === "refresh_overview") {
+        await this.showStatusOverview({ speak: false });
+        return { nextPage: STATUS_PAGE_ID, warning: null };
+      }
+      if (action.cmd === "speak") {
+        const sum = this.statusMonitor.activePage && this.statusMonitor.activePage.summary;
+        if (sum && this.onVoiceSpeak) {
+          Promise.resolve(this.onVoiceSpeak(sum, true)).catch(() => {});
+        }
+        return { nextPage: currentPage, warning: null };
+      }
+      return { nextPage: currentPage, warning: null };
+    }
+
     if (action.type === "page") {
       const target = String(action.page || "");
-      if (target === PAGES_MENU_ID || this.config.pages[target]) {
+      if (target === PAGES_MENU_ID || target === STATUS_PAGE_ID || this.config.pages[target]) {
         this.lastEvent = target === PAGES_MENU_ID ? "Opened All Pages" : `Switched page -> ${target}`;
         this.onChange();
         return { nextPage: target, warning: null };
@@ -2043,6 +2228,10 @@ class MacDeckBridgeServer {
         this.broadcastEnterAmbient();
         this.onChange();
         return { nextPage: currentPage, warning: null };
+      }
+      if (action.cmd === "status_board") {
+        await this.showStatusOverview({ speak: false });
+        return { nextPage: STATUS_PAGE_ID, warning: null };
       }
       if (action.cmd === "sound_echo_chime") {
         this.lastEvent = "Played Echo Chime";
@@ -2192,10 +2381,371 @@ class MacDeckBridgeServer {
     return headers;
   }
 
+  _isLoopbackIp(peerIp) {
+    return peerIp === "127.0.0.1" || peerIp === "::1";
+  }
+
+  _verifyBearerToken(req) {
+    const auth = String(req.headers.authorization || "");
+    if (!auth.startsWith("Bearer ")) return false;
+    const presented = auth.slice(7).trim();
+    if (presented.length !== this.token.length || presented.length === 0) return false;
+    try {
+      return crypto.timingSafeEqual(Buffer.from(presented, "utf8"), Buffer.from(this.token, "utf8"));
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  _readJsonBody(req, maxBytes = MAX_PUSH_BODY_BYTES) {
+    return new Promise((resolve, reject) => {
+      const chunks = [];
+      let total = 0;
+      let done = false;
+      req.on("data", (chunk) => {
+        if (done) return;
+        total += chunk.length;
+        if (total > maxBytes) {
+          done = true;
+          reject(Object.assign(new Error("Payload too large"), { statusCode: 413 }));
+          req.destroy();
+          return;
+        }
+        chunks.push(chunk);
+      });
+      req.on("end", () => {
+        if (done) return;
+        done = true;
+        if (total === 0) {
+          resolve({});
+          return;
+        }
+        try {
+          const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            reject(Object.assign(new Error("JSON body must be an object"), { statusCode: 400 }));
+            return;
+          }
+          resolve(parsed);
+        } catch (_e) {
+          reject(Object.assign(new Error("Invalid JSON body"), { statusCode: 400 }));
+        }
+      });
+      req.on("error", () => {
+        if (!done) {
+          done = true;
+          reject(Object.assign(new Error("Request read failed"), { statusCode: 400 }));
+        }
+      });
+    });
+  }
+
+  _sanitizeExternalTilePatch(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const cleanText = (v, maxLen) => (typeof v === "string"
+      ? v.replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, maxLen)
+      : "");
+    const colorRaw = typeof raw.color === "string" ? raw.color.trim() : "";
+    const color = HEX_COLOR_RE.test(colorRaw) ? colorRaw : null;
+    const label = cleanText(raw.label, 24);
+    const bigText = cleanText(raw.bigText, 12);
+    const subText = cleanText(raw.subText, 24);
+    const symbolRaw = typeof raw.symbol === "string" ? raw.symbol.trim() : "";
+    const symbol = SYMBOL_NAME_RE.test(symbolRaw) ? symbolRaw : null;
+    return {
+      label: label || null,
+      color,
+      bigText: bigText || null,
+      subText,
+      symbol,
+      active: Boolean(raw.active),
+      updatedAt: Date.now()
+    };
+  }
+
+  _scheduleExternalTilePush() {
+    if (this._extPushTimer) {
+      this._extPushPending = true;
+      return;
+    }
+    this._extPushTimer = setTimeout(() => {
+      this._extPushTimer = null;
+      this._flushExternalTilePush().catch(() => {});
+    }, 350);
+  }
+
+  async _flushExternalTilePush() {
+    if (this._extPushInFlight) {
+      this._extPushPending = true;
+      return;
+    }
+    this._extPushInFlight = true;
+    try {
+      const visiblePages = new Set();
+      for (const c of this.activeClients) {
+        if (c.currentPage && c.currentPage !== PAGES_MENU_ID) {
+          visiblePages.add(c.currentPage);
+        }
+      }
+      const externalLiveBtns = [];
+      for (const pageName of visiblePages) {
+        for (const btn of this.config.pages[pageName] || []) {
+          const w = btn && btn.action && btn.action.type === "live" ? btn.action.widget : "";
+          if (w === "runner_tps" || w === "runner_model" || w === "runner_vram" || w === "runner_status" || w === "external_slot") {
+            externalLiveBtns.push(btn);
+          }
+        }
+      }
+      if (externalLiveBtns.length === 0) return;
+      const specs = externalLiveBtns.map((b) => this._getLiveTileSpec(b)).filter(Boolean);
+      await this.tileCache.ensureDynamicSpecs(specs);
+      for (const client of Array.from(this.activeClients)) {
+        if (visiblePages.has(client.currentPage)) {
+          try {
+            this._sendWsJson(client.socket, this._buildButtonsMessage(client.currentPage));
+          } catch (_e) {
+            this.activeClients.delete(client);
+          }
+        }
+      }
+    } finally {
+      this._extPushInFlight = false;
+      if (this._extPushPending) {
+        this._extPushPending = false;
+        this._scheduleExternalTilePush();
+      }
+    }
+  }
+
+  async _handleLocalApiRequest(req, res, peerIp, reqPath, secHeaders) {
+    // Strictly local-only Push API: loopback IP + Bearer .bridge_token + zero browser Origin
+    const apiHeaders = {
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+      "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+      "Cache-Control": "no-store",
+      "Content-Type": "application/json; charset=utf-8"
+    };
+
+    if (!this._isLoopbackIp(peerIp)) {
+      res.writeHead(403, apiHeaders);
+      res.end('{"error":"loopback_only"}');
+      return;
+    }
+    if (req.headers.origin) {
+      res.writeHead(403, apiHeaders);
+      res.end('{"error":"browser_origin_blocked"}');
+      return;
+    }
+    if (!this.pushLimiter.allow(peerIp)) {
+      res.writeHead(429, apiHeaders);
+      res.end('{"error":"rate_limited"}');
+      return;
+    }
+    if (!this._verifyBearerToken(req)) {
+      res.writeHead(401, apiHeaders);
+      res.end('{"error":"unauthorized"}');
+      return;
+    }
+
+    if (req.method === "GET" && reqPath === "/api/v1/info") {
+      const voiceSnap = this.getVoiceSnapshot ? this.getVoiceSnapshot() : null;
+      res.writeHead(200, apiHeaders);
+      res.end(JSON.stringify({
+        ok: true,
+        machineName: this.machineName,
+        version: this.clientApkVersion,
+        port: this.settings.port,
+        connectedClients: this.activeClients.size,
+        pages: Object.keys(this.config.pages || {}),
+        monitors: this.statusMonitor.listMonitors().map((m) => ({ id: m.id, name: m.name, kind: m.kind })),
+        voiceReady: Boolean(voiceSnap && voiceSnap.enabled)
+      }));
+      return;
+    }
+
+    if (req.method === "GET" && reqPath === "/api/v1/monitors") {
+      const results = await this.statusMonitor.checkAllMonitors();
+      res.writeHead(200, apiHeaders);
+      res.end(JSON.stringify({ ok: true, results }));
+      return;
+    }
+
+    if (req.method !== "POST") {
+      res.writeHead(405, apiHeaders);
+      res.end('{"error":"method_not_allowed"}');
+      return;
+    }
+
+    let body;
+    try {
+      body = await this._readJsonBody(req, MAX_PUSH_BODY_BYTES);
+    } catch (err) {
+      res.writeHead(err.statusCode || 400, apiHeaders);
+      res.end(JSON.stringify({ error: err.message || "invalid_body" }));
+      return;
+    }
+
+    if (reqPath === "/api/v1/tile-state") {
+      if (Number.isInteger(body.runnerPort) && body.runnerPort >= 1024 && body.runnerPort <= 65535) {
+        this.runnerPort = body.runnerPort;
+      }
+      const updates = body.tiles && typeof body.tiles === "object" && !Array.isArray(body.tiles)
+        ? body.tiles
+        : (typeof body.widget === "string" ? { [body.widget]: body } : null);
+      if (!updates) {
+        res.writeHead(400, apiHeaders);
+        res.end('{"error":"missing_tiles_object"}');
+        return;
+      }
+      let updatedCount = 0;
+      const entries = Object.entries(updates).slice(0, 24);
+      for (const [rawKey, rawPatch] of entries) {
+        const key = String(rawKey || "").trim();
+        let stateKey = null;
+        if (key === "runner_tps" || key === "runner_model" || key === "runner_vram" || key === "runner_status") {
+          stateKey = key;
+        } else if (key.startsWith("external:")) {
+          const slotId = key.slice("external:".length);
+          if (EXTERNAL_SLOT_ID_RE.test(slotId)) stateKey = key;
+        } else if (EXTERNAL_SLOT_ID_RE.test(key)) {
+          stateKey = "external:" + key;
+        }
+        if (!stateKey) continue;
+        const clean = this._sanitizeExternalTilePatch(rawPatch);
+        if (!clean) continue;
+        this.externalTileStates.set(stateKey, clean);
+        updatedCount += 1;
+      }
+      if (updatedCount > 0) {
+        this._scheduleExternalTilePush();
+      }
+      res.writeHead(200, apiHeaders);
+      res.end(JSON.stringify({ ok: true, updated: updatedCount, clients: this.activeClients.size }));
+      return;
+    }
+
+    if (reqPath === "/api/v1/toast") {
+      const msg = typeof body.message === "string" ? body.message.replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 120) : "";
+      if (!msg) {
+        res.writeHead(400, apiHeaders);
+        res.end('{"error":"missing_message"}');
+        return;
+      }
+      this.broadcastToast(msg, Boolean(body.isError));
+      this.lastEvent = msg;
+      this.onChange();
+      res.writeHead(200, apiHeaders);
+      res.end(JSON.stringify({ ok: true, clients: this.activeClients.size }));
+      return;
+    }
+
+    if (reqPath === "/api/v1/speak") {
+      const text = typeof body.text === "string" ? body.text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, " ").trim().slice(0, 2000) : "";
+      if (!text) {
+        res.writeHead(400, apiHeaders);
+        res.end('{"error":"missing_text"}');
+        return;
+      }
+      if (!this.onVoiceSpeak) {
+        res.writeHead(503, apiHeaders);
+        res.end('{"error":"voice_unavailable"}');
+        return;
+      }
+      Promise.resolve(this.onVoiceSpeak(text, body.interrupt !== false)).catch(() => {});
+      res.writeHead(202, apiHeaders);
+      res.end(JSON.stringify({ ok: true, accepted: true }));
+      return;
+    }
+
+    if (reqPath === "/api/v1/speak/stop") {
+      this.onVoiceStopSpeaking();
+      res.writeHead(200, apiHeaders);
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+
+    if (reqPath === "/api/v1/status-page") {
+      const pushed = await this.showExternalStatusPage(body);
+      res.writeHead(200, apiHeaders);
+      res.end(JSON.stringify({ ok: true, clients: pushed.synced, title: pushed.page.title }));
+      return;
+    }
+
+    if (reqPath === "/api/v1/page") {
+      const target = String(body.page || "").trim();
+      if (target === "ambient") {
+        const sent = this.broadcastEnterAmbient();
+        res.writeHead(200, apiHeaders);
+        res.end(JSON.stringify({ ok: true, page: "ambient", clients: sent }));
+        return;
+      }
+      if (target === STATUS_PAGE_ID || target === "status") {
+        const pushed = await this.showStatusOverview({ speak: Boolean(body.speak) });
+        res.writeHead(200, apiHeaders);
+        res.end(JSON.stringify({ ok: true, page: STATUS_PAGE_ID, clients: pushed.synced }));
+        return;
+      }
+      if (target === PAGES_MENU_ID || this.config.pages[target]) {
+        const sent = this.broadcastDeckUpdate(target);
+        res.writeHead(200, apiHeaders);
+        res.end(JSON.stringify({ ok: true, page: target, clients: sent }));
+        return;
+      }
+      res.writeHead(404, apiHeaders);
+      res.end('{"error":"unknown_page"}');
+      return;
+    }
+
+    if (reqPath === "/api/v1/chime") {
+      this.onEchoChime();
+      res.writeHead(200, apiHeaders);
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+
+    if (reqPath === "/api/v1/hud") {
+      if (this.onHudUpdate) {
+        const cleanHud = {
+          action: ["show", "update", "hide"].includes(body.action) ? body.action : "update",
+          runId: typeof body.runId === "string" ? body.runId.slice(0, 64) : "",
+          title: typeof body.title === "string" ? body.title.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 80) : "AI Mission Control",
+          status: typeof body.status === "string" ? body.status.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 32) : "idle",
+          model: typeof body.model === "string" ? body.model.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 80) : "",
+          tps: Number.isFinite(Number(body.tps)) ? Number(body.tps) : 0,
+          tool: typeof body.tool === "string" ? body.tool.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 64) : "",
+          text: typeof body.text === "string" ? body.text.replace(/\0/g, "").slice(0, 16000) : "",
+          runnerPort: Number.isInteger(body.runnerPort) && body.runnerPort >= 1024 && body.runnerPort <= 65535
+            ? body.runnerPort
+            : this.runnerPort
+        };
+        this.onHudUpdate(cleanHud);
+      }
+      res.writeHead(200, apiHeaders);
+      res.end(JSON.stringify({ ok: true, hudSupported: Boolean(this.onHudUpdate) }));
+      return;
+    }
+
+    res.writeHead(404, apiHeaders);
+    res.end('{"error":"not_found"}');
+  }
+
   _handleHttpRequest(req, res) {
     const peerIp = this._normalizeIp(req.socket.remoteAddress || "");
     const origin = req.headers.origin;
     const secHeaders = this._securityHeaders(origin);
+    const reqPath = (req.url || "/").split("?")[0];
+
+    if (reqPath.startsWith("/api/v1/")) {
+      this._handleLocalApiRequest(req, res, peerIp, reqPath, secHeaders).catch(() => {
+        if (!res.headersSent) {
+          res.writeHead(500, { "Content-Type": "application/json" });
+          res.end('{"error":"internal_error"}');
+        }
+      });
+      return;
+    }
 
     if (!this._isIpAllowed(peerIp)) {
       res.writeHead(403, { ...secHeaders, "Content-Type": "application/json" });
@@ -2218,7 +2768,6 @@ class MacDeckBridgeServer {
       return;
     }
 
-    const reqPath = (req.url || "/").split("?")[0];
     if (reqPath === "/ping") {
       res.writeHead(200, { ...secHeaders, "Content-Type": "application/json; charset=utf-8" });
       res.end(JSON.stringify({
@@ -2284,7 +2833,8 @@ class MacDeckBridgeServer {
       `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
     );
 
-    const client = { peerIp, socket, currentPage: this.config.default_page, authenticated: false };
+    // Start connected Echo Show 5 / touch deck clients on the Pages Home Hub (__pages__)
+    const client = { peerIp, socket, currentPage: PAGES_MENU_ID, authenticated: false };
     let buffer = Buffer.alloc(0);
 
     const processFrames = () => {
@@ -2773,6 +3323,10 @@ class MacDeckBridgeServer {
   async stop() {
     this._stopWatchers();
     this._stopBonjour();
+    if (this._extPushTimer) {
+      clearTimeout(this._extPushTimer);
+      this._extPushTimer = null;
+    }
     for (const client of Array.from(this.activeClients)) {
       try {
         client.socket.destroy();
@@ -2800,6 +3354,7 @@ class MacDeckBridgeServer {
 module.exports = {
   MacDeckBridgeServer,
   PAGES_MENU_ID,
+  STATUS_PAGE_ID,
   MAC_KEY_CODES,
   HOTKEY_PRESETS,
   getLocalLanIp,

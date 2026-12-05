@@ -2,7 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, session, shell, Tray } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, screen, session, shell, Tray } = require("electron");
 const { MacDeckBridgeServer, listInstalledApps, listMacShortcuts, PAGES_MENU_ID } = require("./bridge-server");
 const { MacDeckVoiceEngine } = require("./voice-engine");
 
@@ -23,6 +23,9 @@ function isNewerSemver(latestRaw, currentRaw) {
 }
 
 let mainWindow = null;
+let hudWindow = null;
+let hudLastRunnerPort = 8195;
+let hudDismissTimer = null;
 let tray = null;
 let bridge = null;
 let voiceEngine = null;
@@ -265,6 +268,79 @@ function showMainWindow() {
   });
 }
 
+function ensureHudWindow() {
+  if (hudWindow && !hudWindow.isDestroyed()) return hudWindow;
+  const primary = screen.getPrimaryDisplay();
+  const work = primary ? primary.workArea : { x: 0, y: 0, width: 1280, height: 800 };
+  const hudW = 430;
+  const hudH = 300;
+  const x = Math.round(work.x + work.width - hudW - 20);
+  const y = Math.round(work.y + 20);
+
+  hudWindow = new BrowserWindow({
+    width: hudW,
+    height: hudH,
+    x,
+    y,
+    frame: false,
+    transparent: true,
+    alwaysOnTop: true,
+    resizable: true,
+    movable: true,
+    skipTaskbar: true,
+    show: false,
+    hasShadow: false,
+    webPreferences: {
+      preload: path.join(__dirname, "hud", "hud-preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true
+    }
+  });
+  hudWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  hudWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  hudWindow.webContents.on("will-navigate", (event) => event.preventDefault());
+  hudWindow.loadFile(path.join(__dirname, "hud", "hud.html"));
+  hudWindow.on("closed", () => {
+    hudWindow = null;
+  });
+  return hudWindow;
+}
+
+function handleHudUpdate(payload) {
+  if (!payload || typeof payload !== "object") return;
+  if (Number.isInteger(payload.runnerPort)) {
+    hudLastRunnerPort = payload.runnerPort;
+  }
+  if (hudDismissTimer) {
+    clearTimeout(hudDismissTimer);
+    hudDismissTimer = null;
+  }
+  if (payload.action === "hide") {
+    if (hudWindow && !hudWindow.isDestroyed()) hudWindow.hide();
+    return;
+  }
+  const win = ensureHudWindow();
+  const sendNow = () => {
+    if (!win || win.isDestroyed()) return;
+    win.webContents.send("hud:update", payload);
+    if (!win.isVisible()) {
+      win.showInactive();
+    }
+  };
+  if (win.webContents.isLoading()) {
+    win.webContents.once("did-finish-load", sendNow);
+  } else {
+    sendNow();
+  }
+  if (payload.status === "aborted") {
+    hudDismissTimer = setTimeout(() => {
+      if (hudWindow && !hudWindow.isDestroyed()) hudWindow.hide();
+    }, 3500);
+  }
+}
+
 function registerIpc() {
   ipcMain.handle("studio:getConfig", async () => {
     await bridge.renderAllTiles();
@@ -453,6 +529,251 @@ function registerIpc() {
     await shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition");
     return { ok: true };
   });
+
+  ipcMain.handle("hud:copy", async (_event, text) => {
+    clipboard.writeText(String(text || "").slice(0, 64000));
+    return { ok: true };
+  });
+
+  ipcMain.handle("hud:speak", async (_event, text) => {
+    const clean = String(text || "").trim().slice(0, 2000);
+    if (clean && voiceEngine) {
+      voiceEngine.stopSpeaking(true);
+      await voiceEngine.speak(clean, true);
+    }
+    return { ok: true };
+  });
+
+  ipcMain.handle("hud:abort", async () => {
+    if (voiceEngine) voiceEngine.stopSpeaking(true);
+    try {
+      await fetch(`http://127.0.0.1:${hudLastRunnerPort}/api/abort`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+        signal: AbortSignal.timeout(3000)
+      });
+    } catch (_e) {
+      // Runner may already be stopped
+    }
+    return { ok: true };
+  });
+
+  ipcMain.handle("hud:dismiss", async () => {
+    if (hudWindow && !hudWindow.isDestroyed()) hudWindow.hide();
+    return { ok: true };
+  });
+
+  const runnerBase = () => `http://127.0.0.1:${bridge ? bridge.runnerPort : 8195}`;
+
+  ipcMain.handle("studio:runnerSnapshot", async () => {
+    const base = runnerBase();
+    try {
+      const [tRes, pRes, mRes, mcpRes] = await Promise.all([
+        fetch(base + "/api/telemetry", { signal: AbortSignal.timeout(1800) }),
+        fetch(base + "/api/pipelines", { signal: AbortSignal.timeout(1800) }),
+        fetch(base + "/api/models", { signal: AbortSignal.timeout(1800) }),
+        fetch(base + "/api/mcp", { signal: AbortSignal.timeout(1800) })
+      ]);
+      if (!tRes.ok) return { online: false };
+      const [tData, pData, mData, mcpData] = await Promise.all([
+        tRes.json(),
+        pRes.ok ? pRes.json() : { pipelines: [] },
+        mRes.ok ? mRes.json() : { installed: [], running: [] },
+        mcpRes.ok ? mcpRes.json() : { total: 0, ready: 0, servers: [] }
+      ]);
+      return {
+        online: true,
+        port: bridge ? bridge.runnerPort : 8195,
+        telemetry: tData.telemetry || null,
+        history: tData.history || [],
+        pipelines: pData.pipelines || [],
+        models: mData,
+        mcp: mcpData
+      };
+    } catch (_e) {
+      return { online: false, port: bridge ? bridge.runnerPort : 8195 };
+    }
+  });
+
+  ipcMain.handle("studio:runnerRunPipeline", async (_event, { id, input }) => {
+    const safeId = String(id || "").trim();
+    if (!/^[a-zA-Z0-9_-]{1,48}$/.test(safeId)) throw new Error("Invalid pipeline id");
+    const payload = typeof input === "string" && input.trim() ? { input: input.trim() } : {};
+    const resp = await fetch(`${runnerBase()}/api/pipelines/${encodeURIComponent(safeId)}/run`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(4000)
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || `Runner HTTP ${resp.status}`);
+    return data;
+  });
+
+  ipcMain.handle("studio:runnerSwitchModel", async (_event, { model }) => {
+    const cleanModel = String(model || "fast").trim();
+    const resp = await fetch(`${runnerBase()}/api/models/switch`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: cleanModel, unloadOthers: true }),
+      signal: AbortSignal.timeout(4000)
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || `Runner HTTP ${resp.status}`);
+    return data;
+  });
+
+  ipcMain.handle("studio:runnerUnloadModels", async () => {
+    const resp = await fetch(`${runnerBase()}/api/models/unload`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      signal: AbortSignal.timeout(6000)
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || `Runner HTTP ${resp.status}`);
+    return data;
+  });
+
+  ipcMain.handle("studio:runnerAbort", async () => {
+    if (voiceEngine) voiceEngine.stopSpeaking(true);
+    const resp = await fetch(`${runnerBase()}/api/abort`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      signal: AbortSignal.timeout(4000)
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || `Runner HTTP ${resp.status}`);
+    return data;
+  });
+
+  ipcMain.handle("studio:runnerOpenDashboard", async () => {
+    await shell.openExternal(runnerBase() + "/");
+    return { ok: true };
+  });
+
+  ipcMain.handle("studio:runnerAddMissionPage", async () => {
+    const base = runnerBase();
+    let missionButtons = null;
+    try {
+      const resp = await fetch(base + "/api/packs/macdeck", { signal: AbortSignal.timeout(2500) });
+      if (resp.ok) {
+        const bundle = await resp.json();
+        if (bundle && bundle.config && bundle.config.pages && Array.isArray(bundle.config.pages.ai_mission)) {
+          missionButtons = bundle.config.pages.ai_mission;
+        }
+      }
+    } catch (_e) {
+      // Fallback below
+    }
+    if (!missionButtons) {
+      missionButtons = [
+        { row: 0, col: 0, label: "Status Board", color: "#0F766E", symbol: "cpu", action: { type: "media", cmd: "status_board" } },
+        { row: 0, col: 1, label: "AI Speed", color: "#16A34A", symbol: "bolt.fill", action: { type: "live", widget: "runner_tps" } },
+        { row: 0, col: 2, label: "AI Model", color: "#2563EB", symbol: "sparkles", action: { type: "live", widget: "runner_model" } },
+        { row: 0, col: 3, label: "AI VRAM", color: "#0284C7", symbol: "cpu", action: { type: "live", widget: "runner_vram" } },
+        { row: 0, col: 4, label: "ABORT", color: "#DC2626", symbol: "stop.circle.fill", action: { type: "webhook", method: "POST", url: `${base}/api/abort`, body: "{}" } },
+        { row: 1, col: 0, label: "Read Summary", color: "#7C3AED", symbol: "speaker.wave.3.fill", action: { type: "webhook", method: "POST", url: `${base}/api/pipelines/summarize-speak/run`, body: "{}" } },
+        { row: 1, col: 1, label: "Polish Email", color: "#0F766E", symbol: "envelope.fill", action: { type: "webhook", method: "POST", url: `${base}/api/pipelines/polish-email/run`, body: "{}" } },
+        { row: 1, col: 2, label: "Action Items", color: "#0284C7", symbol: "text.quote", action: { type: "webhook", method: "POST", url: `${base}/api/pipelines/action-items/run`, body: "{}" } },
+        { row: 1, col: 3, label: "Explain", color: "#D97706", symbol: "wand.and.stars", action: { type: "webhook", method: "POST", url: `${base}/api/pipelines/explain-plainly/run`, body: "{}" } },
+        { row: 1, col: 4, label: "Push to Talk", color: "#0A84FF", symbol: "mic.fill", action: { type: "media", cmd: "voice_listen" } },
+        { row: 2, col: 0, label: "Fast Model", color: "#0284C7", symbol: "bolt.fill", action: { type: "webhook", method: "POST", url: `${base}/api/models/switch`, body: "{\"model\":\"fast\",\"unloadOthers\":true}" } },
+        { row: 2, col: 1, label: "Unload RAM", color: "#475569", symbol: "xmark.circle.fill", action: { type: "webhook", method: "POST", url: `${base}/api/models/unload`, body: "{}" } },
+        { row: 2, col: 2, label: "Stop Voice", color: "#B91C1C", symbol: "speaker.slash.fill", action: { type: "media", cmd: "voice_stop" } },
+        { row: 2, col: 3, label: "Home", color: "#334155", symbol: "house.fill", action: { type: "page", page: "home" } },
+        { row: 2, col: 4, label: "Pages", color: "#4F46E5", symbol: "square.grid.2x2.fill", action: { type: "page", page: "__pages__" } }
+      ];
+    }
+
+    const cloned = JSON.parse(JSON.stringify(bridge.config));
+    const maxR = cloned.grid.rows;
+    const maxC = cloned.grid.columns;
+    cloned.pages.ai_mission = missionButtons.filter((b) => b.row < maxR && b.col < maxC);
+    const saved = await bridge.saveConfig(cloned, "ai_mission");
+    pushStatusToRenderer();
+    return { ...saved, pageName: "ai_mission" };
+  });
+
+  ipcMain.handle("studio:getMonitors", async () => ({
+    monitors: bridge.statusMonitor.listMonitors()
+  }));
+
+  ipcMain.handle("studio:checkAllMonitors", async () => {
+    const results = await bridge.statusMonitor.checkAllMonitors();
+    return { monitors: bridge.statusMonitor.listMonitors(), results };
+  });
+
+  ipcMain.handle("studio:saveMonitor", async (_event, monitor) => {
+    const saved = bridge.statusMonitor.upsertMonitor(monitor);
+    await bridge.statusMonitor.checkMonitor(saved.id).catch(() => {});
+    return { saved, monitors: bridge.statusMonitor.listMonitors() };
+  });
+
+  ipcMain.handle("studio:deleteMonitor", async (_event, id) => {
+    const monitors = bridge.statusMonitor.deleteMonitor(id);
+    return { monitors };
+  });
+
+  ipcMain.handle("studio:pickMonitorFolder", async () => {
+    const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+    const res = await dialog.showOpenDialog(win, {
+      title: "Choose Git Project Folder (Read-Only Status Check)",
+      properties: ["openDirectory"]
+    });
+    if (res.canceled || !res.filePaths || !res.filePaths.length) return { canceled: true };
+    return { canceled: false, path: res.filePaths[0] };
+  });
+
+  ipcMain.handle("studio:showStatusOverview", async (_event, { speak } = {}) => {
+    const res = await bridge.showStatusOverview({ speak: Boolean(speak) });
+    return { ok: true, synced: res.synced, summary: res.page.summary, monitors: bridge.statusMonitor.listMonitors() };
+  });
+
+  ipcMain.handle("studio:showStatusDetail", async (_event, { id, speak } = {}) => {
+    const res = await bridge.showStatusDetail(id, { speak: Boolean(speak) });
+    return { ok: true, synced: res.synced, summary: res.page.summary, monitors: bridge.statusMonitor.listMonitors() };
+  });
+
+  ipcMain.handle("studio:getMcpBridgeInfo", async () => {
+    const mcpScript = app.isPackaged
+      ? path.join(process.resourcesPath, "mac-deck-mcp.js")
+      : path.join(__dirname, "..", "mcp", "mac-deck-mcp.js");
+    const snippetObj = {
+      mcpServers: {
+        "mac-deck": {
+          command: "node",
+          args: [mcpScript]
+        }
+      }
+    };
+    return {
+      mcpScript,
+      port: bridge.settings.port,
+      snippet: JSON.stringify(snippetObj, null, 2)
+    };
+  });
+
+  ipcMain.handle("studio:testMcpStatusPush", async () => {
+    const pushed = await bridge.showExternalStatusPage({
+      title: "Agent Bridge Test",
+      overallStatus: "ok",
+      headline: "READY",
+      subline: "MCP Connected",
+      summary: "Mac Deck MCP bridge is connected. Antigravity and Claude can now push live status pages and voice alerts to your Echo Show 5.",
+      metrics: [
+        { label: "Bridge", value: "ONLINE", subtext: "127.0.0.1:" + bridge.settings.port, status: "ok" },
+        { label: "Echo Voice", value: "PIPER", subtext: "Ready to speak", status: "ok" },
+        { label: "Code Guard", value: "SAFE", subtext: "Read-only checks", status: "info" }
+      ],
+      speak: true,
+      chime: true,
+      toast: "MCP Bridge Test Sent!"
+    });
+    return { ok: true, clients: pushed.synced };
+  });
 }
 
 function setupAppMenu() {
@@ -521,7 +842,7 @@ if (!gotSingleInstanceLock) {
       renderScriptPath: getResourcePath("render_tiles.js"),
       defaultConfigPath: getResourcePath("default_deck_config.json"),
       clientApkPath,
-      clientApkVersion: app.getVersion(),
+      clientApkVersion: "2.0.0",
       initialAllowedIp: null,
       onChange: () => pushStatusToRenderer(),
       onVoiceTrigger: () => {
@@ -533,6 +854,12 @@ if (!gotSingleInstanceLock) {
       onVoiceStopSpeaking: () => {
         if (voiceEngine) voiceEngine.stopSpeaking(true);
       },
+      onVoiceSpeak: async (text, interrupt) => {
+        if (!voiceEngine) return;
+        if (interrupt) voiceEngine.stopSpeaking(true);
+        await voiceEngine.speak(text, true);
+      },
+      onHudUpdate: (payload) => handleHudUpdate(payload),
       onVoiceDismissTimer: () => {
         if (voiceEngine) voiceEngine.dismissRingingTimer();
       },

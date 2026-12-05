@@ -49,6 +49,53 @@
     btnUpdateAvailable: document.getElementById("btnUpdateAvailable"),
     lastEvent: document.getElementById("lastEvent"),
     btnVoice: document.getElementById("btnVoice"),
+    btnAiMission: document.getElementById("btnAiMission"),
+    aiDot: document.getElementById("aiDot"),
+    aiBtnLabel: document.getElementById("aiBtnLabel"),
+    aiBackdrop: document.getElementById("aiBackdrop"),
+    aiModalSub: document.getElementById("aiModalSub"),
+    aiStatTps: document.getElementById("aiStatTps"),
+    aiStatTpsSub: document.getElementById("aiStatTpsSub"),
+    aiStatModel: document.getElementById("aiStatModel"),
+    aiStatModelSub: document.getElementById("aiStatModelSub"),
+    aiStatVram: document.getElementById("aiStatVram"),
+    aiStatVramSub: document.getElementById("aiStatVramSub"),
+    aiStatMcp: document.getElementById("aiStatMcp"),
+    aiStatMcpSub: document.getElementById("aiStatMcpSub"),
+    btnAiAddPage: document.getElementById("btnAiAddPage"),
+    btnAiFastModel: document.getElementById("btnAiFastModel"),
+    btnAiHeavyModel: document.getElementById("btnAiHeavyModel"),
+    btnAiUnloadRam: document.getElementById("btnAiUnloadRam"),
+    btnAiOpenDash: document.getElementById("btnAiOpenDash"),
+    btnAiAbort: document.getElementById("btnAiAbort"),
+    aiTestInput: document.getElementById("aiTestInput"),
+    aiPipelineList: document.getElementById("aiPipelineList"),
+    aiLiveOutput: document.getElementById("aiLiveOutput"),
+    btnCloseAiModal: document.getElementById("btnCloseAiModal"),
+    btnDismissAiModal: document.getElementById("btnDismissAiModal"),
+    aiModalTabs: document.getElementById("aiModalTabs"),
+    aiTabMonitors: document.getElementById("aiTabMonitors"),
+    aiTabMcp: document.getElementById("aiTabMcp"),
+    aiTabAssistant: document.getElementById("aiTabAssistant"),
+    btnMonShowOverview: document.getElementById("btnMonShowOverview"),
+    btnMonSpeakOverview: document.getElementById("btnMonSpeakOverview"),
+    btnMonCheckAll: document.getElementById("btnMonCheckAll"),
+    btnMonToggleForm: document.getElementById("btnMonToggleForm"),
+    monFormWrap: document.getElementById("monFormWrap"),
+    monNameInput: document.getElementById("monNameInput"),
+    monAliasesInput: document.getElementById("monAliasesInput"),
+    monUrlInput: document.getElementById("monUrlInput"),
+    monHostInput: document.getElementById("monHostInput"),
+    monPortInput: document.getElementById("monPortInput"),
+    monRepoInput: document.getElementById("monRepoInput"),
+    monAppInput: document.getElementById("monAppInput"),
+    btnMonPickFolder: document.getElementById("btnMonPickFolder"),
+    btnMonSave: document.getElementById("btnMonSave"),
+    btnMonCancel: document.getElementById("btnMonCancel"),
+    monList: document.getElementById("monList"),
+    btnMcpTestPush: document.getElementById("btnMcpTestPush"),
+    btnMcpCopyConfig: document.getElementById("btnMcpCopyConfig"),
+    mcpConfigSnippet: document.getElementById("mcpConfigSnippet"),
     btnVoicePause: document.getElementById("btnVoicePause"),
     voiceDot: document.getElementById("voiceDot"),
     voiceBtnLabel: document.getElementById("voiceBtnLabel"),
@@ -119,6 +166,8 @@
     webhookBodyWrap: document.getElementById("webhookBodyWrap"),
     webhookBodyInput: document.getElementById("webhookBodyInput"),
     liveWidgetPickerList: document.getElementById("liveWidgetPickerList"),
+    liveSlotIdWrap: document.getElementById("liveSlotIdWrap"),
+    liveSlotIdInput: document.getElementById("liveSlotIdInput"),
     targetPageSelect: document.getElementById("targetPageSelect"),
     labelInput: document.getElementById("labelInput"),
     colorSwatches: document.getElementById("colorSwatches"),
@@ -1457,7 +1506,9 @@
         btn.label = w.label;
         btn.color = w.color;
         btn.symbol = w.symbol;
-        btn.action = { type: "live", widget: w.widget };
+        btn.action = w.widget === "external_slot"
+          ? { type: "live", widget: "external_slot", slotId: (els.liveSlotIdInput && els.liveSlotIdInput.value.trim()) || "custom_1" }
+          : { type: "live", widget: w.widget };
         setDirty(true);
         renderDeckGrid();
         renderInspector();
@@ -1536,7 +1587,13 @@
       els.webhookBodyWrap.classList.toggle("hidden", m === "GET");
       renderSymbolGrid(btn ? btn.symbol : "paperplane.fill");
     } else if (activeType === "live") {
-      renderLiveWidgetPicker(btn && btn.action.type === "live" ? btn.action.widget : "clock");
+      const liveWidget = btn && btn.action.type === "live" ? btn.action.widget : "clock";
+      renderLiveWidgetPicker(liveWidget);
+      if (els.liveSlotIdWrap && els.liveSlotIdInput) {
+        const isExt = liveWidget === "external_slot";
+        els.liveSlotIdWrap.classList.toggle("hidden", !isExt);
+        els.liveSlotIdInput.value = isExt && btn && btn.action.slotId ? btn.action.slotId : "";
+      }
     } else if (activeType === "page") {
       renderTargetPageOptions(btn && btn.action.type === "page" ? btn.action.page : "__pages__");
       renderSymbolGrid(btn ? btn.symbol : "square.grid.2x2.fill");
@@ -1986,6 +2043,16 @@
     els.webhookMethodSelect.addEventListener("change", syncWebhookFromInputs);
     els.webhookUrlInput.addEventListener("input", syncWebhookFromInputs);
     els.webhookBodyInput.addEventListener("input", syncWebhookFromInputs);
+
+    if (els.liveSlotIdInput) {
+      els.liveSlotIdInput.addEventListener("input", () => {
+        const btn = findButton(state.selected.row, state.selected.col);
+        if (!btn || !btn.action || btn.action.type !== "live" || btn.action.widget !== "external_slot") return;
+        const clean = els.liveSlotIdInput.value.trim().replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 48);
+        btn.action.slotId = clean || "custom_1";
+        setDirty(true);
+      });
+    }
 
     els.btnAddTriggerApp.addEventListener("click", () => {
       const appName = els.triggerAppSelect.value;
@@ -2474,7 +2541,8 @@
         const modalOpen =
           !els.settingsBackdrop.classList.contains("hidden") ||
           !els.aboutBackdrop.classList.contains("hidden") ||
-          !els.voiceBackdrop.classList.contains("hidden");
+          !els.voiceBackdrop.classList.contains("hidden") ||
+          (els.aiBackdrop && !els.aiBackdrop.classList.contains("hidden"));
         if (!modalOpen && findButton(state.selected.row, state.selected.col)) {
           ev.preventDefault();
           removeTileAt(state.currentPage, state.selected.row, state.selected.col);
@@ -2486,14 +2554,435 @@
         if (!els.settingsBackdrop.classList.contains("hidden")) closeSettingsModal();
         if (!els.aboutBackdrop.classList.contains("hidden")) closeAboutModal();
         if (!els.voiceBackdrop.classList.contains("hidden")) closeVoiceModal();
+        if (els.aiBackdrop && !els.aiBackdrop.classList.contains("hidden")) closeAiModal();
       }
     });
+  }
+
+  let aiPollTimer = null;
+  let editingMonitorId = null;
+  let cachedMcpSnippet = "";
+
+  function setAiTab(tabName) {
+    if (!els.aiModalTabs) return;
+    for (const btn of els.aiModalTabs.querySelectorAll(".ai-tab")) {
+      btn.classList.toggle("active", btn.dataset.tab === tabName);
+    }
+    if (els.aiTabMonitors) els.aiTabMonitors.classList.toggle("hidden", tabName !== "monitors");
+    if (els.aiTabMcp) els.aiTabMcp.classList.toggle("hidden", tabName !== "mcp");
+    if (els.aiTabAssistant) els.aiTabAssistant.classList.toggle("hidden", tabName !== "assistant");
+    if (tabName === "mcp") loadMcpBridgeSnippet();
+    if (tabName === "assistant") refreshAiStatus();
+  }
+
+  function renderMonitorsList(monitors) {
+    if (!els.monList) return;
+    els.monList.replaceChildren();
+    const list = Array.isArray(monitors) ? monitors : [];
+    if (list.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "ai-pipeline-desc";
+      empty.textContent = "No monitors configured yet. Click + Add Monitor above.";
+      els.monList.appendChild(empty);
+      return;
+    }
+    for (const m of list) {
+      const row = document.createElement("div");
+      row.className = "ai-pipeline-row";
+      const res = m.lastResult;
+      const stateCls = res && res.state ? res.state : "";
+
+      const badge = document.createElement("span");
+      badge.className = "ai-status-badge" + (stateCls ? " " + stateCls : "");
+      badge.textContent = res ? (res.headline || res.state) : "READY";
+
+      const meta = document.createElement("div");
+      meta.className = "ai-pipeline-meta";
+      const nameEl = document.createElement("div");
+      nameEl.className = "ai-pipeline-name";
+      nameEl.textContent = m.name;
+      const descEl = document.createElement("div");
+      descEl.className = "ai-pipeline-desc";
+      const detailParts = [];
+      if (res && res.summary) {
+        detailParts.push(res.summary);
+      } else {
+        if (m.url) detailParts.push(m.url);
+        if (m.port) detailParts.push((m.host || "127.0.0.1") + ":" + m.port);
+        if (m.repoPath) detailParts.push("Git: " + m.repoPath);
+        if (m.appName) detailParts.push("App: " + m.appName);
+      }
+      descEl.textContent = detailParts.join(" · ") || "Built-in system monitor";
+      meta.appendChild(nameEl);
+      meta.appendChild(descEl);
+
+      const actions = document.createElement("div");
+      actions.className = "ai-row-actions";
+
+      const btnEcho = document.createElement("button");
+      btnEcho.type = "button";
+      btnEcho.className = "btn btn-primary btn-sm";
+      btnEcho.textContent = "Show on Echo";
+      btnEcho.addEventListener("click", async () => {
+        try {
+          const out = await api.showStatusDetail(m.id, true);
+          if (out.monitors) renderMonitorsList(out.monitors);
+          showToast("Showing " + m.name + " status on Echo Show 5");
+        } catch (err) {
+          showToast(err.message || "Could not check monitor", true);
+        }
+      });
+
+      const btnEdit = document.createElement("button");
+      btnEdit.type = "button";
+      btnEdit.className = "btn btn-secondary btn-sm";
+      btnEdit.textContent = "Edit";
+      btnEdit.addEventListener("click", () => openMonitorForm(m));
+
+      actions.appendChild(btnEcho);
+      if (m.kind !== "system") {
+        actions.appendChild(btnEdit);
+        const btnDel = document.createElement("button");
+        btnDel.type = "button";
+        btnDel.className = "btn btn-danger-ghost btn-sm";
+        btnDel.textContent = "Delete";
+        btnDel.addEventListener("click", async () => {
+          try {
+            const out = await api.deleteMonitor(m.id);
+            renderMonitorsList(out.monitors);
+            showToast("Removed monitor: " + m.name);
+          } catch (err) {
+            showToast(err.message || "Could not delete monitor", true);
+          }
+        });
+        actions.appendChild(btnDel);
+      }
+
+      row.appendChild(badge);
+      row.appendChild(meta);
+      row.appendChild(actions);
+      els.monList.appendChild(row);
+    }
+  }
+
+  function openMonitorForm(existing = null) {
+    if (!els.monFormWrap) return;
+    editingMonitorId = existing ? existing.id : null;
+    els.monNameInput.value = existing ? (existing.name || "") : "";
+    els.monAliasesInput.value = existing && Array.isArray(existing.aliases) ? existing.aliases.join(", ") : "";
+    els.monUrlInput.value = existing ? (existing.url || "") : "";
+    els.monHostInput.value = existing ? (existing.host || "") : "";
+    els.monPortInput.value = existing && existing.port ? String(existing.port) : "";
+    els.monRepoInput.value = existing ? (existing.repoPath || "") : "";
+    els.monAppInput.value = existing ? (existing.appName || "") : "";
+    els.monFormWrap.classList.remove("hidden");
+    els.monNameInput.focus();
+  }
+
+  function closeMonitorForm() {
+    editingMonitorId = null;
+    if (els.monFormWrap) els.monFormWrap.classList.add("hidden");
+  }
+
+  async function loadMonitors(checkNow = false) {
+    if (!api.getMonitors) return;
+    try {
+      const res = checkNow ? await api.checkAllMonitors() : await api.getMonitors();
+      renderMonitorsList(res.monitors);
+    } catch (_e) { /* ignore */ }
+  }
+
+  async function loadMcpBridgeSnippet() {
+    if (!api.getMcpBridgeInfo || !els.mcpConfigSnippet) return;
+    try {
+      const info = await api.getMcpBridgeInfo();
+      cachedMcpSnippet = info.snippet || "";
+      els.mcpConfigSnippet.textContent = cachedMcpSnippet;
+    } catch (_e) {
+      els.mcpConfigSnippet.textContent = "Could not load MCP bridge info.";
+    }
+  }
+
+  function renderAiModal(snap) {
+    if (!els.aiDot || !els.aiBtnLabel) return;
+    if (!snap || !snap.online) {
+      els.aiDot.className = "ai-dot online";
+      els.aiBtnLabel.textContent = "Status & AI";
+      if (els.aiStatTps) els.aiStatTps.textContent = "OFF";
+      if (els.aiStatModel) els.aiStatModel.textContent = "NONE";
+      return;
+    }
+    const t = snap.telemetry || {};
+    const run = t.activeRun;
+    const isRunning = Boolean(run && ["capturing", "thinking", "tool_call", "streaming"].includes(run.status));
+    els.aiDot.className = "ai-dot " + (isRunning ? "running" : "online");
+    els.aiBtnLabel.textContent = isRunning && t.tps > 0 ? ("AI · " + Math.round(t.tps) + " t/s") : "Status & AI";
+
+    if (!els.aiBackdrop || els.aiBackdrop.classList.contains("hidden")) return;
+
+    els.aiStatTps.textContent = isRunning
+      ? (t.tps > 0 ? t.tps.toFixed(1) + " t/s" : "...")
+      : (t.lastTps > 0 ? t.lastTps.toFixed(1) + " t/s" : "IDLE");
+    els.aiStatTpsSub.textContent = isRunning ? (run.activeTool || run.pipelineName || "Running") : (t.ollamaOnline ? "Ready" : "Ollama off");
+    els.aiStatModel.textContent = t.activeModel || "NONE";
+    els.aiStatModelSub.textContent = t.vramGb > 0 ? (t.vramGb.toFixed(1) + " GB VRAM") : "0 GB loaded";
+    els.aiStatVram.textContent = (t.ramPct || 0) + "%";
+    els.aiStatVramSub.textContent = (t.thermal && t.thermal.throttled)
+      ? ("THERMAL " + t.thermal.speedLimitPct + "%")
+      : ("Thermal " + (t.thermal ? t.thermal.label : "OK"));
+
+    if (run && (run.output || run.error)) {
+      els.aiLiveOutput.textContent = run.output || ("Error: " + run.error);
+    }
+
+    const pipelines = Array.isArray(snap.pipelines) ? snap.pipelines : [];
+    els.aiPipelineList.replaceChildren();
+    if (pipelines.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "ai-pipeline-desc";
+      empty.textContent = "No desk helpers found.";
+      els.aiPipelineList.appendChild(empty);
+    } else {
+      for (const p of pipelines) {
+        const row = document.createElement("div");
+        row.className = "ai-pipeline-row";
+        const meta = document.createElement("div");
+        meta.className = "ai-pipeline-meta";
+        const nameEl = document.createElement("div");
+        nameEl.className = "ai-pipeline-name";
+        nameEl.textContent = p.name + " (" + p.model + ")";
+        const descEl = document.createElement("div");
+        descEl.className = "ai-pipeline-desc";
+        descEl.textContent = p.description || p.id;
+        meta.appendChild(nameEl);
+        meta.appendChild(descEl);
+
+        const runBtn = document.createElement("button");
+        runBtn.type = "button";
+        runBtn.className = "btn btn-primary btn-sm";
+        runBtn.textContent = "Run";
+        runBtn.addEventListener("click", async () => {
+          try {
+            const override = els.aiTestInput ? els.aiTestInput.value.trim() : "";
+            await api.runnerRunPipeline(p.id, override);
+            showToast("Started: " + p.name);
+            refreshAiStatus();
+          } catch (err) {
+            showToast(err.message || "Could not run helper", true);
+          }
+        });
+        row.appendChild(meta);
+        row.appendChild(runBtn);
+        els.aiPipelineList.appendChild(row);
+      }
+    }
+  }
+
+  async function refreshAiStatus() {
+    if (!api.runnerSnapshot) return;
+    try {
+      const snap = await api.runnerSnapshot();
+      renderAiModal(snap);
+    } catch (_e) {
+      renderAiModal({ online: false });
+    }
+  }
+
+  function openAiModal() {
+    if (!els.aiBackdrop) return;
+    els.aiBackdrop.classList.remove("hidden");
+    setAiTab("monitors");
+    loadMonitors(true);
+    refreshAiStatus();
+    if (aiPollTimer) clearInterval(aiPollTimer);
+    aiPollTimer = setInterval(refreshAiStatus, 1500);
+  }
+
+  function closeAiModal() {
+    if (!els.aiBackdrop) return;
+    els.aiBackdrop.classList.add("hidden");
+    closeMonitorForm();
+    if (aiPollTimer) {
+      clearInterval(aiPollTimer);
+      aiPollTimer = null;
+    }
+  }
+
+  function wireAiMissionEvents() {
+    if (!els.btnAiMission) return;
+    els.btnAiMission.addEventListener("click", openAiModal);
+    if (els.btnCloseAiModal) els.btnCloseAiModal.addEventListener("click", closeAiModal);
+    if (els.btnDismissAiModal) els.btnDismissAiModal.addEventListener("click", closeAiModal);
+    if (els.aiBackdrop) {
+      els.aiBackdrop.addEventListener("click", (ev) => {
+        if (ev.target === els.aiBackdrop) closeAiModal();
+      });
+    }
+    if (els.aiModalTabs) {
+      for (const tabBtn of els.aiModalTabs.querySelectorAll(".ai-tab")) {
+        tabBtn.addEventListener("click", () => setAiTab(tabBtn.dataset.tab));
+      }
+    }
+    if (els.btnMonShowOverview) {
+      els.btnMonShowOverview.addEventListener("click", async () => {
+        try {
+          const out = await api.showStatusOverview(false);
+          if (out.monitors) renderMonitorsList(out.monitors);
+          showToast("Pushed Live Status Board to Echo Show 5!");
+        } catch (err) {
+          showToast(err.message || "Could not push Status Board", true);
+        }
+      });
+    }
+    if (els.btnMonSpeakOverview) {
+      els.btnMonSpeakOverview.addEventListener("click", async () => {
+        try {
+          const out = await api.showStatusOverview(true);
+          if (out.monitors) renderMonitorsList(out.monitors);
+          showToast("Speaking Status Overview on Echo Show 5");
+        } catch (err) {
+          showToast(err.message || "Could not speak overview", true);
+        }
+      });
+    }
+    if (els.btnMonCheckAll) {
+      els.btnMonCheckAll.addEventListener("click", async () => {
+        await loadMonitors(true);
+        showToast("Refreshed all status monitors");
+      });
+    }
+    if (els.btnMonToggleForm) {
+      els.btnMonToggleForm.addEventListener("click", () => {
+        if (els.monFormWrap.classList.contains("hidden")) openMonitorForm(null);
+        else closeMonitorForm();
+      });
+    }
+    if (els.btnMonCancel) els.btnMonCancel.addEventListener("click", closeMonitorForm);
+    if (els.btnMonPickFolder) {
+      els.btnMonPickFolder.addEventListener("click", async () => {
+        const res = await api.pickMonitorFolder();
+        if (res && !res.canceled && res.path) {
+          els.monRepoInput.value = res.path;
+        }
+      });
+    }
+    if (els.btnMonSave) {
+      els.btnMonSave.addEventListener("click", async () => {
+        try {
+          const out = await api.saveMonitor({
+            id: editingMonitorId || undefined,
+            name: els.monNameInput.value.trim(),
+            aliases: els.monAliasesInput.value.trim(),
+            url: els.monUrlInput.value.trim(),
+            host: els.monHostInput.value.trim(),
+            port: Number.parseInt(els.monPortInput.value, 10) || 0,
+            repoPath: els.monRepoInput.value.trim(),
+            appName: els.monAppInput.value.trim()
+          });
+          closeMonitorForm();
+          renderMonitorsList(out.monitors);
+          showToast("Saved monitor: " + out.saved.name);
+        } catch (err) {
+          showToast(err.message || "Invalid monitor settings", true);
+        }
+      });
+    }
+    if (els.btnMcpTestPush) {
+      els.btnMcpTestPush.addEventListener("click", async () => {
+        try {
+          await api.testMcpStatusPush();
+          showToast("Sent test Agent Status Page to Echo Show 5!");
+        } catch (err) {
+          showToast(err.message || "Test push failed", true);
+        }
+      });
+    }
+    if (els.btnMcpCopyConfig) {
+      els.btnMcpCopyConfig.addEventListener("click", async () => {
+        if (!cachedMcpSnippet) await loadMcpBridgeSnippet();
+        if (cachedMcpSnippet && navigator.clipboard) {
+          await navigator.clipboard.writeText(cachedMcpSnippet);
+          showToast("Copied MCP config JSON to clipboard!");
+        }
+      });
+    }
+    if (els.btnAiAddPage) {
+      els.btnAiAddPage.addEventListener("click", async () => {
+        try {
+          const resp = await api.runnerAddMissionPage();
+          state.config = resp.config;
+          state.previews = resp.previews || {};
+          state.currentPage = resp.pageName || "ai_mission";
+          setDirty(false);
+          renderAll();
+          closeAiModal();
+          showToast("Added 'ai_mission' page and synced to Echo Show 5!");
+        } catch (err) {
+          showToast(err.message || "Could not add Mission page", true);
+        }
+      });
+    }
+    if (els.btnAiFastModel) {
+      els.btnAiFastModel.addEventListener("click", async () => {
+        try {
+          await api.runnerSwitchModel("fast");
+          showToast("Loading Fast Ollama model...");
+          setTimeout(refreshAiStatus, 800);
+        } catch (err) {
+          showToast(err.message || "Model switch failed", true);
+        }
+      });
+    }
+    if (els.btnAiHeavyModel) {
+      els.btnAiHeavyModel.addEventListener("click", async () => {
+        try {
+          await api.runnerSwitchModel("heavy");
+          showToast("Loading Heavy Ollama model...");
+          setTimeout(refreshAiStatus, 800);
+        } catch (err) {
+          showToast(err.message || "Model switch failed", true);
+        }
+      });
+    }
+    if (els.btnAiUnloadRam) {
+      els.btnAiUnloadRam.addEventListener("click", async () => {
+        try {
+          const res = await api.runnerUnloadModels();
+          showToast("Unloaded " + ((res && res.unloaded ? res.unloaded.length : 0)) + " model(s) from RAM");
+          refreshAiStatus();
+        } catch (err) {
+          showToast(err.message || "Unload failed", true);
+        }
+      });
+    }
+    if (els.btnAiOpenDash) {
+      els.btnAiOpenDash.addEventListener("click", () => {
+        if (api.runnerOpenDashboard) api.runnerOpenDashboard();
+      });
+    }
+    if (els.btnAiAbort) {
+      els.btnAiAbort.addEventListener("click", async () => {
+        try {
+          await api.runnerAbort();
+          showToast("Aborted active run & stopped speech");
+          refreshAiStatus();
+        } catch (err) {
+          showToast(err.message || "Abort failed", true);
+        }
+      });
+    }
+    setInterval(() => {
+      if (!els.aiBackdrop || els.aiBackdrop.classList.contains("hidden")) {
+        refreshAiStatus();
+      }
+    }, 4500);
   }
 
   async function init() {
     mountBrandSvg();
     renderUrlPresets();
     wireEvents();
+    wireAiMissionEvents();
     api.onStatus(applyStatus);
     if (api.onVoiceStatus) api.onVoiceStatus(applyVoiceStatus);
     if (api.onOpenAbout) api.onOpenAbout(openAboutModal);
@@ -2519,6 +3008,7 @@
       renderAll();
       applyStatus(statusRes);
       applyVoiceStatus(voiceStatusRes);
+      refreshAiStatus();
       if (api.checkUpdate) {
         api.checkUpdate().then((upd) => {
           if (upd && upd.hasUpdate && upd.latestVersion) {

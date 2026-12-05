@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Mission Control HUD</title>
+  <link rel="stylesheet" href="hud.css">
+</head>
+<body>
+  <div class="hud-shell" id="hudShell">
+    <header class="hud-header">
+      <div class="hud-title-row">
+        <span class="status-dot" id="hudDot"></span>
+        <span class="hud-title" id="hudTitle">AI Mission Control</span>
+      </div>
+      <div class="hud-badges">
+        <span class="badge badge-model" id="hudModel">Ollama</span>
+        <span class="badge badge-tps" id="hudTps">0 t/s</span>
+        <button type="button" class="icon-btn" id="btnClose" title="Dismiss">✕</button>
+      </div>
+    </header>
+
+    <div class="hud-meta hidden" id="hudToolRow">
+      <span class="tool-chip" id="hudToolChip"></span>
+    </div>
+
+    <main class="hud-body">
+      <pre class="hud-output" id="hudOutput">Waiting for response...</pre>
+    </main>
+
+    <footer class="hud-footer">
+      <span class="hud-status" id="hudStatusText">Ready</span>
+      <div class="hud-actions">
+        <button type="button" class="hud-btn hud-btn-secondary" id="btnCopy">Copy</button>
+        <button type="button" class="hud-btn hud-btn-secondary" id="btnSpeak">Speak on Echo</button>
+        <button type="button" class="hud-btn hud-btn-danger hidden" id="btnAbort">Abort</button>
+      </div>
+    </footer>
+  </div>
+  <script src="hud.js"></script>
+</body>
+</html>

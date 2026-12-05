@@ -1476,7 +1476,10 @@ class MacDeckVoiceEngine {
     if (!cmd || isIncompleteCommand(cmd)) return false;
     if (
       /^(hello|hi|hey|are you there|good morning|good afternoon|good evening|thank you|thanks|cheers|how are you|hows it going|whats up|what can you do|who are you|stay listening|keep listening|always listen|conversation mode|go to sleep|stop listening|standby|wake word mode|thats all|im done|all done|goodbye|bye|never mind|nevermind|cancel|forget it)$/.test(cmd) ||
-      /(what time is it|whats the time|tell me the time|what time|^time$|whats the date|what day is it|todays date|^date$|system stats|cpu usage|how is my mac|hows my mac|^stats$)/.test(cmd) ||
+      /(what time is it|whats the time|tell me the time|what time|^time$|whats the date|what day is it|todays date|^date$|system stats|system status|mac health|cpu usage|how is my mac|hows my mac|^stats$)/.test(cmd) ||
+      /\b(status board|status page|status overview|app status|server status|home lab status|homelab status|service status|check my apps|check all apps|check my servers|check everything)\b/.test(cmd) ||
+      /^(?:whats |what is |show |check |get |tell me )?(?:the )?status (?:of|for) \S+/.test(cmd) ||
+      /^is \S+(?:\s+\S+){0,3}\s+(?:up|down|online|offline|running|healthy|working)$/.test(cmd) ||
       /\b(weather|forecast|temperature|going to rain|raining outside|how cold is it|how warm is it|how hot is it)\b/.test(cmd) ||
       /\b(news|headlines|bbc news|tech news|world news|business news|sports? news)\b/.test(cmd) ||
       /\b(set a timer|set timer|timer for|cancel timer|cancel the timer|stop timer|how long left|time left on)\b/.test(cmd) ||
@@ -1892,6 +1895,97 @@ class MacDeckVoiceEngine {
     return { city: "London", lat: 51.5072, lon: -0.1276 };
   }
 
+  async _tryStatusVoiceCommand(cmd) {
+    if (!this.bridge || !this.bridge.statusMonitor) return null;
+
+    // 1. Overview / All Apps / Home Lab Status Board
+    if (
+      /\b(status board|status page|status overview|app status|apps status|server status|servers status|home lab status|homelab status|service status|services status|check my apps|check all apps|check all my apps|check my servers|check all servers|check everything|whats the status of my apps|what is the status of my apps|whats going on with my apps|what is going on with my apps|show status)\b/.test(cmd)
+    ) {
+      try {
+        const res = await this.bridge.showStatusOverview({ speak: false });
+        return {
+          reply: (res && res.page && res.page.summary) || "Here is your live status board.",
+          actionSummary: "Status Board",
+          keepAwake: null
+        };
+      } catch (_e) {
+        return { reply: "Sorry, I couldn't refresh your status board right now.", actionSummary: "Status error", keepAwake: null };
+      }
+    }
+
+    // 2. Mac System Health shorthand
+    if (/\b(system status|mac status|mac health|imac status|computer status)\b/.test(cmd)) {
+      const macMon = this.bridge.statusMonitor.findMonitorByQuery("mac health");
+      if (macMon) {
+        const res = await this.bridge.showStatusDetail(macMon.id, { speak: false });
+        return {
+          reply: (res && res.page && res.page.summary) || "Here is your Mac health status.",
+          actionSummary: "Status: Mac Health",
+          keepAwake: null
+        };
+      }
+    }
+
+    // 3. Specific app / website / service status queries
+    let query = "";
+    let m = /^(?:whats |what is |show me |show |check |get |tell me )?(?:the )?status (?:of|for|on)\s+(.+)$/.exec(cmd);
+    if (m) query = m[1];
+    if (!query) {
+      m = /^(?:check|show|get)\s+(.+?)\s+status$/.exec(cmd);
+      if (m) query = m[1];
+    }
+    if (!query) {
+      m = /^is\s+(.+?)\s+(?:up|down|online|offline|running|healthy|working|live)$/.exec(cmd);
+      if (m) query = m[1];
+    }
+    if (!query) {
+      m = /^(?:how is|hows)\s+(.+?)\s+(?:doing|looking|running)$/.exec(cmd);
+      if (m) query = m[1];
+    }
+
+    if (!query) return null;
+    const cleanQuery = query.replace(/^(?:my|the)\s+/, "").replace(/\s+(?:app|site|website|server|service|repo|project)$/, "").trim();
+    if (!cleanQuery || cleanQuery === "my mac" || cleanQuery === "mac") {
+      const macMon = this.bridge.statusMonitor.findMonitorByQuery("mac health");
+      if (macMon) {
+        const res = await this.bridge.showStatusDetail(macMon.id, { speak: false });
+        return {
+          reply: (res && res.page && res.page.summary) || "Here is your Mac health status.",
+          actionSummary: "Status: Mac Health",
+          keepAwake: null
+        };
+      }
+    }
+
+    const matched = this.bridge.statusMonitor.findMonitorByQuery(cleanQuery);
+    if (matched) {
+      try {
+        const res = await this.bridge.showStatusDetail(matched.id, { speak: false });
+        return {
+          reply: (res && res.page && res.page.summary) || `Showing status for ${matched.name}.`,
+          actionSummary: `Status: ${matched.name}`,
+          keepAwake: null
+        };
+      } catch (_e) {
+        return { reply: `Sorry, I couldn't check ${matched.name} right now.`, actionSummary: `Status error: ${matched.name}`, keepAwake: null };
+      }
+    }
+
+    // Only intercept explicit "status of X" / "is X up" when X isn't configured yet,
+    // showing the Status Board instead of letting an LLM hallucinate a fake status!
+    if (/status|online|offline|running|healthy/.test(cmd)) {
+      const overview = await this.bridge.showStatusOverview({ speak: false }).catch(() => null);
+      const known = this.bridge.statusMonitor.listMonitors().map((x) => x.name).join(", ");
+      return {
+        reply: `I don't have a monitor set up for ${cleanQuery} yet. I've put your current status board on screen — right now I monitor ${known}. You can add ${cleanQuery} in Mac Deck Studio.`,
+        actionSummary: overview ? "Status Board" : "Unknown monitor",
+        keepAwake: null
+      };
+    }
+    return null;
+  }
+
   async _fetchWeatherReply(cityQuery) {
     const loc = await this._resolveGeoLocation(cityQuery);
     if (!loc) {
@@ -2293,7 +2387,7 @@ class MacDeckVoiceEngine {
         "https://en.wikipedia.org/w/api.php?action=query&list=search&srlimit=3&utf8=1&format=json&srsearch=" +
         encodeURIComponent(q);
       const sResp = await fetch(searchUrl, {
-        headers: { "User-Agent": "MacDeckStudio/2.0.0" },
+        headers: { "User-Agent": "MacDeckStudio/2.1.0" },
         signal: AbortSignal.timeout(1800)
       });
       if (!sResp.ok) return [];
@@ -2307,7 +2401,7 @@ class MacDeckVoiceEngine {
         try {
           const sumResp = await fetch(
             "https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(title.replace(/\s+/g, "_")),
-            { headers: { "User-Agent": "MacDeckStudio/2.0.0" }, signal: AbortSignal.timeout(1400) }
+            { headers: { "User-Agent": "MacDeckStudio/2.1.0" }, signal: AbortSignal.timeout(1400) }
           );
           if (sumResp.ok) {
             const sumData = await sumResp.json();
@@ -2678,10 +2772,15 @@ class MacDeckVoiceEngine {
 
     if (/^(what can you do|who are you|help|help me)$/.test(cmd)) {
       return {
-        reply: "I can check the weather, read BBC news, answer quick facts, set timers, do math, and open your apps, websites, or deck pages. What would you like?",
+        reply: "I can check the live status of your apps, websites, servers, and Mac and display a status page on your Echo, check weather and BBC news, set timers, and control your Mac. What would you like?",
         actionSummary: "Help",
         keepAwake: true
       };
+    }
+
+    const statusReply = await this._tryStatusVoiceCommand(cmd);
+    if (statusReply) {
+      return statusReply;
     }
 
     if (/\b(weather|forecast|temperature|going to rain|raining outside|how cold is it|how warm is it|how hot is it)\b/.test(cmd)) {

@@ -28,6 +28,10 @@
           <span class="voice-dot" id="voiceDot"></span>
           <span id="voiceBtnLabel">Voice</span>
         </button>
+        <button type="button" class="btn btn-secondary" id="btnAiMission" title="Open Live Status Monitors, Antigravity/Claude MCP Bridge &amp; Local Assistant">
+          <span class="ai-dot" id="aiDot"></span>
+          <span id="aiBtnLabel">Status &amp; AI</span>
+        </button>
         <button type="button" class="btn btn-secondary hidden" id="btnVoicePause" title="Pause or resume Echo voice microphone">
           Pause Mic
         </button>
@@ -212,6 +216,10 @@
           <div class="field-group hidden" id="panelLive">
             <label class="field-label">Live Dynamic Widget</label>
             <div class="picker-list picker-list-sm" id="liveWidgetPickerList" role="listbox" aria-label="Live Widgets"></div>
+            <div class="field-group hidden" id="liveSlotIdWrap">
+              <label class="field-label" for="liveSlotIdInput">Custom Slot ID (pushed via local API)</label>
+              <input type="text" id="liveSlotIdInput" class="input" maxlength="48" placeholder="e.g. build_status" autocomplete="off">
+            </div>
           </div>
 
           <div class="field-group hidden" id="panelPage">
@@ -273,7 +281,7 @@
       <div class="modal-body">
         <div class="field-group">
           <label class="field-label" for="settingsAllowedIps">Allowed Device IPs (comma-separated)</label>
-          <input type="text" id="settingsAllowedIps" class="input" placeholder="192.168.0.129" autocomplete="off">
+          <input type="text" id="settingsAllowedIps" class="input" placeholder="192.168.1.50" autocomplete="off">
           <span class="field-hint">Explicit device IPs permitted to connect to your Mac Deck Bridge.</span>
         </div>
         <label class="checkbox-row">
@@ -532,6 +540,148 @@
     </div>
   </div>
 
+  <!-- Status Monitors & AI Bridge Modal -->
+  <div class="modal-backdrop hidden" id="aiBackdrop" role="dialog" aria-modal="true" aria-labelledby="aiModalTitle">
+    <div class="modal-sheet modal-sheet-wide">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="aiModalTitle">Status Monitors &amp; Agent Bridge</h2>
+          <p class="ai-modal-sub" id="aiModalSub">Ask Echo “check my apps” or “what’s the status of [app]?” — real checks, zero code edits.</p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCloseAiModal">Close</button>
+      </div>
+
+      <div class="ai-tabs" id="aiModalTabs" role="tablist">
+        <button type="button" class="ai-tab active" data-tab="monitors" role="tab">Status Monitors</button>
+        <button type="button" class="ai-tab" data-tab="mcp" role="tab">Antigravity &amp; Claude Bridge</button>
+        <button type="button" class="ai-tab" data-tab="assistant" role="tab">Desk Assistant (Ollama)</button>
+      </div>
+
+      <div class="modal-body ai-modal-body">
+        <!-- TAB 1: Status Monitors -->
+        <div class="ai-tab-panel" id="aiTabMonitors">
+          <div class="ai-toolbar-row">
+            <button type="button" class="btn btn-primary btn-sm" id="btnMonShowOverview">Show Status Board on Echo</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnMonSpeakOverview">Speak Overview on Echo</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnMonCheckAll">Check All Now</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnMonToggleForm">+ Add Monitor</button>
+          </div>
+
+          <div class="ai-monitor-form hidden" id="monFormWrap">
+            <div class="ai-form-grid">
+              <div class="field-group">
+                <label class="field-label" for="monNameInput">Monitor Name *</label>
+                <input type="text" id="monNameInput" class="input" maxlength="40" placeholder="e.g. Home Assistant, My Store, Dev Server" autocomplete="off">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="monAliasesInput">Voice Aliases (comma-separated)</label>
+                <input type="text" id="monAliasesInput" class="input" maxlength="120" placeholder="e.g. store, website, homelab" autocomplete="off">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="monUrlInput">Website or LAN URL (HTTP check)</label>
+                <input type="url" id="monUrlInput" class="input" placeholder="https://example.com or http://192.168.1.50:8123" autocomplete="off">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="monHostPortInput">TCP Host &amp; Port (Optional)</label>
+                <div class="ai-host-port">
+                  <input type="text" id="monHostInput" class="input" placeholder="127.0.0.1" autocomplete="off">
+                  <input type="number" id="monPortInput" class="input ai-port-in" min="1" max="65535" placeholder="Port">
+                </div>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="monRepoInput">Git Project Folder (Read-Only check)</label>
+                <div class="move-row">
+                  <input type="text" id="monRepoInput" class="input" placeholder="/Users/.../my-project" autocomplete="off">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnMonPickFolder">Browse...</button>
+                </div>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="monAppInput">Mac App Name (Optional)</label>
+                <input type="text" id="monAppInput" class="input" placeholder="e.g. Docker Desktop, Ollama, Safari" autocomplete="off">
+              </div>
+            </div>
+            <div class="ai-toolbar-row">
+              <button type="button" class="btn btn-primary btn-sm" id="btnMonSave">Save Monitor</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnMonCancel">Cancel</button>
+            </div>
+          </div>
+
+          <div class="ai-pipeline-list" id="monList"></div>
+          <span class="field-hint">Hands-free voice examples: “Hey Echo, check my apps”, “Hey Echo, what’s the status of Mac Health?”, “Hey Echo, is Ollama online?”</span>
+        </div>
+
+        <!-- TAB 2: Antigravity & Claude Bridge (MCP) -->
+        <div class="ai-tab-panel hidden" id="aiTabMcp">
+          <p class="ai-bridge-intro">
+            Connect <strong>Google Antigravity</strong>, <strong>Claude Desktop</strong>, <strong>Claude Code</strong>, or <strong>Cursor</strong> to your Echo Show 5 via the bundled zero-dependency MCP server. Frontier agents can push live build/approval status pages, play the Echo chime, and speak completion alerts when you step away from your desk.
+          </p>
+          <div class="ai-toolbar-row">
+            <button type="button" class="btn btn-primary btn-sm" id="btnMcpTestPush">Send Test Status Page to Echo</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnMcpCopyConfig">Copy MCP Config JSON</button>
+          </div>
+          <div class="field-group">
+            <label class="field-label">MCP Server Config (paste into Antigravity, Claude Desktop, or Cursor MCP config)</label>
+            <pre class="ai-live-output" id="mcpConfigSnippet">Loading...</pre>
+          </div>
+          <span class="field-hint">Exposed tools: deck_show_status_page, deck_notify, deck_check_monitors, deck_switch_page, deck_get_info, deck_stop_speaking.</span>
+        </div>
+
+        <!-- TAB 3: Local Desk Assistant (Ollama — Read-Only / No Code Edits) -->
+        <div class="ai-tab-panel hidden" id="aiTabAssistant">
+          <div class="ai-stats-grid">
+            <div class="ai-stat-card">
+              <span class="ai-stat-label">Speed</span>
+              <span class="ai-stat-value" id="aiStatTps">IDLE</span>
+              <span class="ai-stat-sub" id="aiStatTpsSub">Ready</span>
+            </div>
+            <div class="ai-stat-card">
+              <span class="ai-stat-label">Active Model</span>
+              <span class="ai-stat-value" id="aiStatModel">NONE</span>
+              <span class="ai-stat-sub" id="aiStatModelSub">0 GB VRAM</span>
+            </div>
+            <div class="ai-stat-card">
+              <span class="ai-stat-label">RAM &amp; Thermal</span>
+              <span class="ai-stat-value" id="aiStatVram">--%</span>
+              <span class="ai-stat-sub" id="aiStatVramSub">Thermal OK</span>
+            </div>
+            <div class="ai-stat-card">
+              <span class="ai-stat-label">Safety Mode</span>
+              <span class="ai-stat-value" id="aiStatMcp">SAFE</span>
+              <span class="ai-stat-sub" id="aiStatMcpSub">No code edits</span>
+            </div>
+          </div>
+
+          <div class="ai-toolbar-row">
+            <button type="button" class="btn btn-primary btn-sm" id="btnAiAddPage">+ Add Desk &amp; Status Page</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnAiFastModel">Load Fast</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnAiHeavyModel">Load Heavy</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnAiUnloadRam">Unload RAM</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnAiOpenDash">Full Web UI</button>
+            <button type="button" class="btn btn-danger-solid btn-sm" id="btnAiAbort">ABORT</button>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="aiTestInput">Optional Text Input (leave blank to use clipboard / selected Finder document)</label>
+            <input type="text" id="aiTestInput" class="input" placeholder="Paste an email, article, or notes to summarize aloud..." autocomplete="off">
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Desk Reading &amp; Summary Helpers (Ollama never touches code)</label>
+            <div class="ai-pipeline-list" id="aiPipelineList"></div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Live Output</label>
+            <pre class="ai-live-output" id="aiLiveOutput">Tap a desk helper or click Run to summarize documents aloud on your Echo Show 5.</pre>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btnDismissAiModal">Done</button>
+      </div>
+    </div>
+  </div>
+
   <!-- About Modal -->
   <div class="modal-backdrop hidden" id="aboutBackdrop" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
     <div class="modal-sheet">
@@ -544,7 +694,7 @@
           <div class="about-icon" id="aboutIcon" aria-hidden="true"></div>
           <div>
             <h3 class="about-name">Mac Deck Studio</h3>
-            <p class="about-version">Version 2.0.0 · Free &amp; Open Source (MIT)</p>
+            <p class="about-version">Version 2.1.0 · Free &amp; Open Source (MIT)</p>
           </div>
         </div>
         <p class="about-copy">

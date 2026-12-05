@@ -30,6 +30,22 @@ contextBridge.exposeInMainWorld("macDeck", {
   voiceRunText: (text) => ipcRenderer.invoke("studio:voiceRunText", text),
   openMicSettings: () => ipcRenderer.invoke("studio:openMicSettings"),
   openSpeechSettings: () => ipcRenderer.invoke("studio:openSpeechSettings"),
+  runnerSnapshot: () => ipcRenderer.invoke("studio:runnerSnapshot"),
+  runnerRunPipeline: (id, input) => ipcRenderer.invoke("studio:runnerRunPipeline", { id, input }),
+  runnerSwitchModel: (model) => ipcRenderer.invoke("studio:runnerSwitchModel", { model }),
+  runnerUnloadModels: () => ipcRenderer.invoke("studio:runnerUnloadModels"),
+  runnerAbort: () => ipcRenderer.invoke("studio:runnerAbort"),
+  runnerOpenDashboard: () => ipcRenderer.invoke("studio:runnerOpenDashboard"),
+  runnerAddMissionPage: () => ipcRenderer.invoke("studio:runnerAddMissionPage"),
+  getMonitors: () => ipcRenderer.invoke("studio:getMonitors"),
+  checkAllMonitors: () => ipcRenderer.invoke("studio:checkAllMonitors"),
+  saveMonitor: (monitor) => ipcRenderer.invoke("studio:saveMonitor", monitor),
+  deleteMonitor: (id) => ipcRenderer.invoke("studio:deleteMonitor", id),
+  pickMonitorFolder: () => ipcRenderer.invoke("studio:pickMonitorFolder"),
+  showStatusOverview: (speak) => ipcRenderer.invoke("studio:showStatusOverview", { speak }),
+  showStatusDetail: (id, speak) => ipcRenderer.invoke("studio:showStatusDetail", { id, speak }),
+  getMcpBridgeInfo: () => ipcRenderer.invoke("studio:getMcpBridgeInfo"),
+  testMcpStatusPush: () => ipcRenderer.invoke("studio:testMcpStatusPush"),
   onOpenAbout: (handler) => {
     const listener = () => handler();
     ipcRenderer.on("studio:openAbout", listener);

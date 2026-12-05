@@ -8,3 +8,9 @@ android-voice/*.idsig
 android-client/build/
 android-client/*.keystore
 android-client/*.idsig
+.env
+.env.*
+.bridge_token
+.paired_clients.json
+voice_settings.json
+status_monitors.json
