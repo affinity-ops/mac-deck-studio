@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <AVFoundation/AVFoundation.h>
 #import <Speech/Speech.h>
+#import <CoreLocation/CoreLocation.h>
 #import <stdint.h>
 #import <unistd.h>
 
@@ -361,8 +362,144 @@ static BOOL readExact(FILE *fp, uint8_t *buf, size_t n) {
 
 @end
 
+@interface LocationFetcher : NSObject <CLLocationManagerDelegate>
+@property (nonatomic, strong) CLLocationManager *manager;
+@property (nonatomic, strong) CLGeocoder *geocoder;
+@property (nonatomic, assign) BOOL finished;
+@property (nonatomic, assign) BOOL requestedUpdate;
+@end
+
+@implementation LocationFetcher
+
+- (void)start {
+    self.finished = NO;
+    self.requestedUpdate = NO;
+    self.geocoder = [[CLGeocoder alloc] init];
+    self.manager = [[CLLocationManager alloc] init];
+    self.manager.delegate = self;
+    self.manager.desiredAccuracy = kCLLocationAccuracyKilometer;
+
+    if (![CLLocationManager locationServicesEnabled]) {
+        [self finishWithError:@"Location Services disabled" code:@"disabled"];
+        return;
+    }
+
+    CLAuthorizationStatus st = kCLAuthorizationStatusNotDetermined;
+    if (@available(macOS 11.0, *)) {
+        st = self.manager.authorizationStatus;
+    } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        st = [CLLocationManager authorizationStatus];
+#pragma clang diagnostic pop
+    }
+
+    if (st == kCLAuthorizationStatusDenied || st == kCLAuthorizationStatusRestricted) {
+        [self finishWithError:@"Location permission denied" code:@"denied"];
+        return;
+    }
+
+    if (st == kCLAuthorizationStatusNotDetermined) {
+        if ([self.manager respondsToSelector:@selector(requestWhenInUseAuthorization)]) {
+            [self.manager requestWhenInUseAuthorization];
+        }
+    }
+    self.requestedUpdate = YES;
+    [self.manager startUpdatingLocation];
+
+    double timeoutSec = (st == kCLAuthorizationStatusNotDetermined) ? 15.0 : 8.0;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeoutSec * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (!self.finished) {
+            [self finishWithError:@"Location timeout" code:@"timeout"];
+        }
+    });
+}
+
+- (void)handleAuthChange:(CLAuthorizationStatus)st {
+    if (self.finished) return;
+    if (st == kCLAuthorizationStatusDenied || st == kCLAuthorizationStatusRestricted) {
+        [self finishWithError:@"Location permission denied" code:@"denied"];
+        return;
+    }
+    if (st == kCLAuthorizationStatusAuthorizedAlways) {
+        self.requestedUpdate = YES;
+        [self.manager startUpdatingLocation];
+    }
+}
+
+- (void)locationManagerDidChangeAuthorization:(CLLocationManager *)manager {
+    if (@available(macOS 11.0, *)) {
+        [self handleAuthChange:manager.authorizationStatus];
+    }
+}
+
+- (void)locationManager:(CLLocationManager *)manager didChangeAuthorizationStatus:(CLAuthorizationStatus)status {
+    (void)manager;
+    [self handleAuthChange:status];
+}
+
+- (void)finishWithError:(NSString *)msg code:(NSString *)code {
+    if (self.finished) return;
+    self.finished = YES;
+    [self.manager stopUpdatingLocation];
+    NSInteger st = 0;
+    if (@available(macOS 11.0, *)) {
+        st = (NSInteger)self.manager.authorizationStatus;
+    }
+    emitJSON(@{
+        @"ok": @NO,
+        @"code": code ?: @"error",
+        @"authStatus": @(st),
+        @"error": msg ?: @"Location unavailable"
+    });
+    exit(1);
+}
+
+- (void)locationManager:(CLLocationManager *)manager didUpdateLocations:(NSArray<CLLocation *> *)locations {
+    if (self.finished || locations.count == 0) return;
+    CLLocation *loc = locations.lastObject;
+    if (!loc) return;
+    self.finished = YES;
+    [manager stopUpdatingLocation];
+
+    double lat = loc.coordinate.latitude;
+    double lon = loc.coordinate.longitude;
+    [self.geocoder reverseGeocodeLocation:loc completionHandler:^(NSArray<CLPlacemark *> *placemarks, NSError *error) {
+        (void)error;
+        CLPlacemark *pm = placemarks.firstObject;
+        NSString *city = pm.locality ?: pm.subLocality ?: pm.subAdministrativeArea ?: pm.administrativeArea ?: @"";
+        emitJSON(@{
+            @"ok": @YES,
+            @"city": city,
+            @"lat": @(lat),
+            @"lon": @(lon)
+        });
+        exit(0);
+    }];
+}
+
+- (void)locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error {
+    (void)manager;
+    if (error && error.code == kCLErrorLocationUnknown) {
+        return; // Keep waiting briefly for Wi-Fi triangulation fix
+    }
+    if (error && error.code == kCLErrorDenied) {
+        [self finishWithError:@"Location permission denied" code:@"denied"];
+        return;
+    }
+    [self finishWithError:error.localizedDescription ?: @"Location unavailable" code:@"error"];
+}
+
+@end
+
 int main(int argc, const char * argv[]) {
     @autoreleasepool {
+        if (argc >= 2 && argv[1] && strcmp(argv[1], "--locate") == 0) {
+            LocationFetcher *fetcher = [[LocationFetcher alloc] init];
+            [fetcher start];
+            [[NSRunLoop mainRunLoop] run];
+            return 0;
+        }
         NSString *preferred = @"en_GB";
         BOOL pcmMode = NO;
         if (argc >= 2 && argv[1] && strlen(argv[1]) > 0) {

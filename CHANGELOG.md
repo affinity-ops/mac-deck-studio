@@ -5,6 +5,15 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.2.2] — 2026-12-06
+
+### Added & Fixed
+- **Automatic Native macOS CoreLocation Weather Detection (`native/mac-deck-location.mm`, `native/mac-deck-voice.m`, `src/bridge-server.js`, `src/voice-engine.js`, `src/main.js`):**
+  - Added an in-process universal (`x86_64` + `arm64`) macOS CoreLocation N-API addon (`assets/mac-deck-location.node`) plus `--locate` fallback in `mac-deck-voice`, using Apple Wi-Fi positioning (`CLLocationManager` + `CLGeocoder`) and full macOS Location Services usage descriptions in `Mac Deck Studio.app`.
+  - Replaced premature ISP IP-exchange geolocation (which routed UK IPv6/IPv4 addresses to distant regional hubs like Manchester or Bradford) with a unified, zero-hardcoding resolution pipeline shared across the Echo Ambient Clock, Weather tile, and hands-free voice weather queries: optional manual override in Settings → native macOS CoreLocation → IPv4-preferred IP geolocation fallback.
+
+---
+
 ## [2.2.0] — 2026-12-05
 
 ### Added & Improved

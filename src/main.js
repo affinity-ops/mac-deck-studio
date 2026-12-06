@@ -841,6 +841,8 @@ if (!gotSingleInstanceLock) {
       dataDir: app.getPath("userData"),
       renderScriptPath: getResourcePath("render_tiles.js"),
       defaultConfigPath: getResourcePath("default_deck_config.json"),
+      voiceHelperPath: getResourcePath("mac-deck-voice"),
+      locationAddonPath: getResourcePath("mac-deck-location.node"),
       clientApkPath,
       clientApkVersion: "2.2.1",
       initialAllowedIp: null,

@@ -1859,6 +1859,16 @@ class MacDeckVoiceEngine {
   }
 
   async _resolveGeoLocation(cityQuery) {
+    if (this.bridge && typeof this.bridge.resolveWeatherLocation === "function") {
+      try {
+        const loc = await this.bridge.resolveWeatherLocation(cityQuery || "", false);
+        if (loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lon)) {
+          return { city: loc.city, lat: loc.lat, lon: loc.lon };
+        }
+      } catch (_e) { /* fall through */ }
+      if (cityQuery) return null;
+    }
+
     if (cityQuery) {
       try {
         const url = "https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=" + encodeURIComponent(cityQuery);
@@ -1877,14 +1887,15 @@ class MacDeckVoiceEngine {
     if (this._cachedGeo && (Date.now() - this._cachedGeo.fetchedAt) < 3600000) {
       return this._cachedGeo;
     }
-    const geoUrls = ["https://ipwho.is/", "https://ipapi.co/json/"];
+    const geoUrls = ["https://ipinfo.io/json", "https://ipwho.is/"];
     for (const u of geoUrls) {
       try {
         const resp = await fetch(u, { signal: AbortSignal.timeout(3000) });
         if (!resp.ok) continue;
         const d = await resp.json();
-        const lat = Number(d && d.latitude);
-        const lon = Number(d && d.longitude);
+        const locParts = typeof (d && d.loc) === "string" ? d.loc.split(",") : [];
+        const lat = Number((d && d.latitude) !== undefined ? d.latitude : locParts[0]);
+        const lon = Number((d && d.longitude) !== undefined ? d.longitude : locParts[1]);
         const city = String((d && d.city) || "").trim();
         if (Number.isFinite(lat) && Number.isFinite(lon) && city) {
           this._cachedGeo = { city, lat, lon, fetchedAt: Date.now() };

@@ -7,7 +7,9 @@
   <key>CFBundleName</key>
   <string>mac-deck-voice</string>
   <key>CFBundleVersion</key>
-  <string>1.6.1</string>
+  <string>2.2.2</string>
+  <key>NSLocationUsageDescription</key>
+  <string>Mac Deck Studio uses your Mac's location to automatically show accurate local weather on your Echo Show 5.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Mac Deck Studio uses the microphone to listen for your custom wake word and hands-free voice commands.</string>
   <key>NSSpeechRecognitionUsageDescription</key>

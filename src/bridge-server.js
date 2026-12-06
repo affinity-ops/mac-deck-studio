@@ -836,6 +836,10 @@ class MacDeckBridgeServer {
     this.dataDir = options.dataDir;
     this.renderScriptPath = options.renderScriptPath;
     this.defaultConfigPath = options.defaultConfigPath;
+    this.voiceHelperPath = options.voiceHelperPath || null;
+    this.locationAddonPath = options.locationAddonPath || null;
+    this._locationAddon = null;
+    this._initLocationAddon();
     this.onChange = options.onChange || (() => {});
     this.onVoiceTrigger = options.onVoiceTrigger || (() => {});
     this.onVoicePauseToggle = options.onVoicePauseToggle || (() => {});
@@ -913,7 +917,9 @@ class MacDeckBridgeServer {
       weatherIsDay: null,
       weatherFeelsLike: "",
       weatherHigh: "",
-      weatherLow: ""
+      weatherLow: "",
+      locationSource: "",
+      locationPermission: ""
     };
     this._liveTimer = null;
     this._appWatchTimer = null;
@@ -1038,61 +1044,280 @@ class MacDeckBridgeServer {
     });
   }
 
+  _initLocationAddon() {
+    if (process.platform !== "darwin" || !this.locationAddonPath) return;
+    try {
+      if (!fs.existsSync(this.locationAddonPath)) return;
+      const addon = require(this.locationAddonPath);
+      if (addon && typeof addon.getLocation === "function") {
+        this._locationAddon = addon;
+        if (typeof addon.setUpdateListener === "function") {
+          addon.setUpdateListener((res) => {
+            this._handleAsyncCoreLocationFix(res).catch(() => {});
+          });
+        }
+      }
+    } catch (_e) {
+      this._locationAddon = null;
+    }
+  }
+
+  async _handleAsyncCoreLocationFix(res) {
+    if (!res || !res.ok || !Number.isFinite(Number(res.lat)) || !Number.isFinite(Number(res.lon))) return;
+    const configuredLoc = String((this.settings && this.settings.weatherLocation) || "").trim();
+    if (configuredLoc) return; // User manually pinned a city
+    let city = String(res.city || "").trim();
+    if (!city) {
+      city = await this._reverseGeocodeCoords(Number(res.lat), Number(res.lon));
+    }
+    const now = Date.now();
+    this._cachedGeo = {
+      city: city || "Local",
+      lat: Number(res.lat),
+      lon: Number(res.lon),
+      query: "",
+      source: "corelocation",
+      fetchedAt: now
+    };
+    this.liveState.locationSource = "corelocation";
+    this.liveState.locationPermission = "authorized";
+    this._weatherFetchedAt = 0;
+    await this._probeWeather(false);
+    this.broadcastAmbientState();
+    this.broadcastDeckUpdate();
+    this.onChange();
+  }
+
+  _probeMacCoreLocation() {
+    if (process.platform !== "darwin") {
+      return Promise.resolve({ ok: false, code: "unavailable" });
+    }
+    if (this._locationAddon && typeof this._locationAddon.getLocation === "function") {
+      return new Promise((resolve) => {
+        try {
+          this._locationAddon.getLocation((res) => {
+            if (res && res.ok && Number.isFinite(Number(res.lat)) && Number.isFinite(Number(res.lon))) {
+              resolve({
+                ok: true,
+                city: String(res.city || "").trim(),
+                lat: Number(res.lat),
+                lon: Number(res.lon),
+                authStatus: res.authStatus
+              });
+            } else {
+              resolve({
+                ok: false,
+                code: String((res && res.code) || "error"),
+                authStatus: res ? res.authStatus : undefined,
+                error: String((res && res.error) || "")
+              });
+            }
+          }, 8);
+        } catch (_e) {
+          resolve({ ok: false, code: "error" });
+        }
+      });
+    }
+    if (!this.voiceHelperPath || !fs.existsSync(this.voiceHelperPath)) {
+      return Promise.resolve({ ok: false, code: "missing_helper" });
+    }
+    return new Promise((resolve) => {
+      execFile(
+        this.voiceHelperPath,
+        ["--locate"],
+        { timeout: 17000, maxBuffer: 64 * 1024 },
+        (_err, stdout) => {
+          const text = String(stdout || "").trim();
+          const lastLine = text ? text.split(/\r?\n/).pop() : "";
+          if (lastLine) {
+            try {
+              const parsed = JSON.parse(lastLine);
+              if (parsed && parsed.ok && Number.isFinite(Number(parsed.lat)) && Number.isFinite(Number(parsed.lon))) {
+                resolve({
+                  ok: true,
+                  city: String(parsed.city || "").trim(),
+                  lat: Number(parsed.lat),
+                  lon: Number(parsed.lon)
+                });
+                return;
+              }
+              resolve({
+                ok: false,
+                code: String((parsed && parsed.code) || "error"),
+                authStatus: parsed ? parsed.authStatus : undefined,
+                error: String((parsed && parsed.error) || "")
+              });
+              return;
+            } catch (_e) { /* fall through */ }
+          }
+          resolve({ ok: false, code: "error" });
+        }
+      );
+    });
+  }
+
+  async _reverseGeocodeCoords(lat, lon) {
+    try {
+      const url = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&localityLanguage=en`;
+      const resp = await fetch(url, { signal: AbortSignal.timeout(4000) });
+      if (resp.ok) {
+        const d = await resp.json();
+        const city = String((d && (d.city || d.locality || d.principalSubdivision)) || "").trim();
+        if (city) return city;
+      }
+    } catch (_e) { /* ignore */ }
+    return "";
+  }
+
+  async _geocodeCityName(name) {
+    try {
+      const gUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=1&language=en&format=json`;
+      const gr = await fetch(gUrl, { signal: AbortSignal.timeout(4500) });
+      if (gr.ok) {
+        const gd = await gr.json();
+        const hit = gd && Array.isArray(gd.results) ? gd.results[0] : null;
+        if (hit && Number.isFinite(Number(hit.latitude)) && Number.isFinite(Number(hit.longitude))) {
+          return {
+            city: String(hit.name || name).trim(),
+            lat: Number(hit.latitude),
+            lon: Number(hit.longitude)
+          };
+        }
+      }
+    } catch (_e) { /* ignore */ }
+    return null;
+  }
+
+  async resolveWeatherLocation(explicitCity = "", force = false) {
+    const explicit = String(explicitCity || "").trim();
+    if (explicit) {
+      const hit = await this._geocodeCityName(explicit);
+      if (hit) return { ...hit, source: "query" };
+      return null;
+    }
+
+    const now = Date.now();
+    const configuredLoc = String((this.settings && this.settings.weatherLocation) || "").trim();
+    const cachedTtl = (this._cachedGeo && this._cachedGeo.source === "corelocation")
+      ? 6 * 60 * 60 * 1000
+      : (configuredLoc ? 6 * 60 * 60 * 1000 : 15 * 60 * 1000);
+    const geoFresh = !force
+      && this._cachedGeo
+      && this._cachedGeo.query === configuredLoc
+      && (now - this._cachedGeo.fetchedAt) < cachedTtl;
+    if (geoFresh) {
+      return this._cachedGeo;
+    }
+
+    let resolved = null;
+
+    // 1. Optional manual city override in Settings (empty by default)
+    if (configuredLoc) {
+      const hit = await this._geocodeCityName(configuredLoc);
+      if (hit) {
+        resolved = { ...hit, query: configuredLoc, source: "manual", fetchedAt: now };
+        this.liveState.locationSource = "manual";
+        this.liveState.locationPermission = "manual";
+      }
+    }
+
+    // 2. Primary automatic detection: native macOS CoreLocation (Apple Wi-Fi positioning + CLGeocoder)
+    if (!resolved) {
+      const cl = await this._probeMacCoreLocation();
+      if (cl && cl.ok) {
+        let city = cl.city;
+        if (!city) {
+          city = await this._reverseGeocodeCoords(cl.lat, cl.lon);
+        }
+        resolved = {
+          city: city || "Local",
+          lat: cl.lat,
+          lon: cl.lon,
+          query: configuredLoc,
+          source: "corelocation",
+          fetchedAt: now
+        };
+        this.liveState.locationSource = "corelocation";
+        this.liveState.locationPermission = "authorized";
+      } else {
+        this.liveState.locationPermission = (cl && cl.code) || "unavailable";
+      }
+    }
+
+    // 3. Fallback: IP geolocation (prefer IPv4-accurate providers before IPv6 regional hubs)
+    if (!resolved) {
+      const ipProviders = [
+        async () => {
+          const r = await fetch("https://ipinfo.io/json", { signal: AbortSignal.timeout(4000) });
+          if (!r.ok) return null;
+          const d = await r.json();
+          const parts = String((d && d.loc) || "").split(",");
+          const lat = Number(parts[0]);
+          const lon = Number(parts[1]);
+          const city = String((d && d.city) || "").trim();
+          return (Number.isFinite(lat) && Number.isFinite(lon) && city) ? { city, lat, lon } : null;
+        },
+        async () => {
+          const r = await fetch("http://ip-api.com/json/", { signal: AbortSignal.timeout(4000) });
+          if (!r.ok) return null;
+          const d = await r.json();
+          if (d && d.status && d.status !== "success") return null;
+          const lat = Number(d && d.lat);
+          const lon = Number(d && d.lon);
+          const city = String((d && d.city) || "").trim();
+          return (Number.isFinite(lat) && Number.isFinite(lon) && city) ? { city, lat, lon } : null;
+        },
+        async () => {
+          const r = await fetch("https://ipwho.is/", { signal: AbortSignal.timeout(4000) });
+          if (!r.ok) return null;
+          const d = await r.json();
+          if (d && d.success === false) return null;
+          const lat = Number(d && d.latitude);
+          const lon = Number(d && d.longitude);
+          const city = String((d && d.city) || "").trim();
+          return (Number.isFinite(lat) && Number.isFinite(lon) && city) ? { city, lat, lon } : null;
+        }
+      ];
+      for (const fn of ipProviders) {
+        try {
+          const hit = await fn();
+          if (hit) {
+            resolved = { ...hit, query: configuredLoc, source: "ip", fetchedAt: now };
+            this.liveState.locationSource = "ip";
+            break;
+          }
+        } catch (_e) { /* try next provider */ }
+      }
+    }
+
+    if (resolved) {
+      this._cachedGeo = resolved;
+    } else if (!this._cachedGeo) {
+      this._cachedGeo = {
+        city: configuredLoc || "London",
+        lat: 51.5072,
+        lon: -0.1276,
+        query: configuredLoc,
+        source: "fallback",
+        fetchedAt: now
+      };
+      this.liveState.locationSource = "fallback";
+    }
+    return this._cachedGeo;
+  }
+
   async _probeWeather(force = false) {
     const now = Date.now();
     const configuredLoc = String((this.settings && this.settings.weatherLocation) || "").trim();
     const geoStale = !this._cachedGeo
       || this._cachedGeo.query !== configuredLoc
-      || (now - this._cachedGeo.fetchedAt) > 6 * 60 * 60 * 1000;
+      || (now - this._cachedGeo.fetchedAt) > (this._cachedGeo.source === "corelocation" ? 6 * 60 * 60 * 1000 : 15 * 60 * 1000);
     if (!force && !geoStale && this._weatherFetchedAt && (now - this._weatherFetchedAt) < 15 * 60 * 1000 && this.liveState.weatherTemp) {
       return;
     }
     try {
-      if (geoStale) {
-        let resolved = null;
-        if (configuredLoc) {
-          try {
-            const gUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(configuredLoc)}&count=1&language=en&format=json`;
-            const gr = await fetch(gUrl, { signal: AbortSignal.timeout(4500) });
-            if (gr.ok) {
-              const gd = await gr.json();
-              const hit = gd && Array.isArray(gd.results) ? gd.results[0] : null;
-              if (hit && Number.isFinite(Number(hit.latitude)) && Number.isFinite(Number(hit.longitude))) {
-                resolved = {
-                  city: String(hit.name || configuredLoc).trim(),
-                  lat: Number(hit.latitude),
-                  lon: Number(hit.longitude),
-                  query: configuredLoc,
-                  fetchedAt: now
-                };
-              }
-            }
-          } catch (_e) { /* fall through */ }
-        }
-        if (!resolved) {
-          for (const u of ["https://ipwho.is/", "https://ipapi.co/json/"]) {
-            try {
-              const gr = await fetch(u, { signal: AbortSignal.timeout(4500) });
-              if (!gr.ok) continue;
-              const d = await gr.json();
-              if (d && d.success === false) continue;
-              const lat = Number(d && d.latitude);
-              const lon = Number(d && d.longitude);
-              const city = String((d && d.city) || "").trim();
-              if (Number.isFinite(lat) && Number.isFinite(lon) && city) {
-                resolved = { city, lat, lon, query: configuredLoc, fetchedAt: now };
-                break;
-              }
-            } catch (_e) { /* next */ }
-          }
-        }
-        if (resolved) {
-          this._cachedGeo = resolved;
-        } else if (!this._cachedGeo) {
-          this._cachedGeo = { city: configuredLoc || "London", lat: 51.5072, lon: -0.1276, query: configuredLoc, fetchedAt: now };
-        }
-      }
-      const loc = this._cachedGeo;
+      const loc = await this.resolveWeatherLocation("", force || geoStale);
+      if (!loc) return;
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(loc.lat)}&longitude=${encodeURIComponent(loc.lon)}&current=temperature_2m,apparent_temperature,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto`;
       const resp = await fetch(url, { signal: AbortSignal.timeout(4000) });
       if (!resp.ok) return;
@@ -1796,6 +2021,9 @@ class MacDeckBridgeServer {
         page: c.currentPage,
         via: c.peerIp === "127.0.0.1" || c.peerIp === "::1" ? "USB" : "Wi-Fi"
       })),
+      weatherCity: this.liveState.weatherCity || "",
+      locationSource: this.liveState.locationSource || "",
+      locationPermission: this.liveState.locationPermission || "",
       lastEvent: this.lastEvent
     };
   }
@@ -2638,7 +2866,14 @@ class MacDeckBridgeServer {
         connectedClients: this.activeClients.size,
         pages: Object.keys(this.config.pages || {}),
         monitors: this.statusMonitor.listMonitors().map((m) => ({ id: m.id, name: m.name, kind: m.kind })),
-        voiceReady: Boolean(voiceSnap && voiceSnap.enabled)
+        voiceReady: Boolean(voiceSnap && voiceSnap.enabled),
+        weather: {
+          city: this.liveState.weatherCity || "",
+          temp: this.liveState.weatherTemp || "",
+          desc: this.liveState.weatherDesc || "",
+          source: this.liveState.locationSource || "",
+          permission: this.liveState.locationPermission || ""
+        }
       }));
       return;
     }
