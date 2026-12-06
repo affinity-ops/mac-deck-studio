@@ -128,11 +128,11 @@ public final class AmbientOverlayView extends FrameLayout {
         weatherBackdrop = new WeatherBackdropView(context);
         addView(weatherBackdrop, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
-        // 2. Centered Editorial Clock + Weather + Now Playing stack
+        // 2. Centered Editorial Clock + Weather + Now Playing stack (framed cleanly above the grass hills)
         LinearLayout center = new LinearLayout(context);
         center.setOrientation(LinearLayout.VERTICAL);
         center.setGravity(Gravity.CENTER_HORIZONTAL);
-        center.setPadding(dp(24), dp(14), dp(24), dp(28));
+        center.setPadding(dp(24), dp(8), dp(24), dp(58));
 
         // Editorial uppercase date header
         dateHeaderView = new TextView(context);

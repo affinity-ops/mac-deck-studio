@@ -1,13 +1,16 @@
 package uk.co.affinitysmartai.macdeckclient;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
-import android.graphics.RectF;
 import android.graphics.Shader;
 import android.os.SystemClock;
 import android.view.View;
@@ -16,9 +19,10 @@ import java.util.Calendar;
 import java.util.Locale;
 
 /**
- * Hardware-accelerated, zero-dependency animated weather backdrop for the Echo Show 5 Ambient Clock.
- * Dynamically adapts its sky palette, lighting, clouds, stars/moon, rain, snow, fog, and lightning
- * to the live WMO weather condition and day/night cycle.
+ * Hardware-accelerated, zero-dependency animated nature & weather backdrop for the Echo Show 5 Ambient Clock.
+ * Composites photorealistic Yorkshire grass fields (lush green + frosted snow variants) with subtle wind-wave
+ * mesh motion, real-time ColorMatrix weather lighting, moving cloud shadows, sunbeams, starry night fireflies,
+ * rolling mist, rain streaks + splashes, thunderstorm lightning flash illumination, and drifting snow.
  */
 public final class WeatherBackdropView extends View {
     public enum Scene {
@@ -40,11 +44,18 @@ public final class WeatherBackdropView extends View {
 
     private static final long TRANSITION_MS = 1100L;
 
-    // Deterministic particle pools (pre-allocated to avoid GC churn inside onDraw)
+    // Pre-allocated deterministic particle pools (zero GC churn inside onDraw)
     private static final int STAR_COUNT = 56;
     private static final int MAX_RAIN_COUNT = 135;
     private static final int SNOW_COUNT = 78;
-    private static final int BOKEH_COUNT = 22;
+    private static final int BOKEH_COUNT = 20;
+    private static final int FIREFLY_COUNT = 18;
+    private static final int SPLASH_COUNT = 18;
+
+    // Lightweight foreground grass wind-ripple mesh (keeps horizon/trees steady, gently ripples foreground grass!)
+    private static final int MESH_COLS = 14;
+    private static final int MESH_ROWS = 4;
+    private final float[] meshVerts = new float[(MESH_COLS + 1) * (MESH_ROWS + 1) * 2];
 
     private final float[] starX = new float[STAR_COUNT];
     private final float[] starY = new float[STAR_COUNT];
@@ -72,20 +83,33 @@ public final class WeatherBackdropView extends View {
     private final float[] bokehSpeed = new float[BOKEH_COUNT];
     private final float[] bokehPhase = new float[BOKEH_COUNT];
 
+    private final float[] flyX = new float[FIREFLY_COUNT];
+    private final float[] flyY = new float[FIREFLY_COUNT];
+    private final float[] flyPhase = new float[FIREFLY_COUNT];
+    private final float[] flySpeed = new float[FIREFLY_COUNT];
+
+    private final float[] splashX = new float[SPLASH_COUNT];
+    private final float[] splashY = new float[SPLASH_COUNT];
+    private final float[] splashPhase = new float[SPLASH_COUNT];
+
     private final Paint skyPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fxPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shaderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint scrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint meadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final ColorMatrix gradeMatrix = new ColorMatrix();
     private final Path boltPath = new Path();
     private final Path branchPath = new Path();
     private final Path moonCutPath = new Path();
+
+    private Bitmap meadowGreenBmp;
+    private Bitmap meadowSnowBmp;
 
     private Scene currentScene = Scene.CLEAR_NIGHT;
     private Scene previousScene = Scene.CLEAR_NIGHT;
     private long transitionStartMs = 0L;
     private boolean animating = false;
-    private long animStartMs = SystemClock.uptimeMillis();
     private long lastFrameMs = 0L;
     private float simTime = 0f;
 
@@ -101,6 +125,7 @@ public final class WeatherBackdropView extends View {
     private float lightningStartAt = -10f;
     private float lightningXFrac = 0.72f;
     private int lightningSeed = 1;
+    private float activeLightningFlash = 0f;
 
     private final float density;
 
@@ -112,8 +137,21 @@ public final class WeatherBackdropView extends View {
         strokePaint.setStrokeJoin(Paint.Join.ROUND);
 
         initParticles();
+        loadMeadowBitmaps(context);
         currentScene = resolveDefaultTimeScene();
         previousScene = currentScene;
+    }
+
+    private void loadMeadowBitmaps(Context context) {
+        try {
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inScaled = false;
+            opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            meadowGreenBmp = BitmapFactory.decodeResource(context.getResources(), R.drawable.meadow_green, opts);
+            meadowSnowBmp = BitmapFactory.decodeResource(context.getResources(), R.drawable.meadow_snow, opts);
+        } catch (Throwable ignored) {
+            // Gracefully fall back to sky-only if bitmap decode fails on low-RAM devices
+        }
     }
 
     public static Scene resolveScene(int weatherCode, int weatherIsDay, String weatherText) {
@@ -208,9 +246,7 @@ public final class WeatherBackdropView extends View {
     public void startAnimation() {
         if (animating) return;
         animating = true;
-        long now = SystemClock.uptimeMillis();
-        animStartMs = now;
-        lastFrameMs = now;
+        lastFrameMs = SystemClock.uptimeMillis();
         postInvalidateOnAnimation();
     }
 
@@ -237,7 +273,7 @@ public final class WeatherBackdropView extends View {
             seed = nextRand(seed);
             starX[i] = randFloat(seed);
             seed = nextRand(seed);
-            starY[i] = randFloat(seed) * 0.72f;
+            starY[i] = randFloat(seed) * 0.58f;
             seed = nextRand(seed);
             starR[i] = 0.7f + randFloat(seed) * 1.55f;
             seed = nextRand(seed);
@@ -256,8 +292,8 @@ public final class WeatherBackdropView extends View {
             seed = nextRand(seed);
             float d = 0.35f + randFloat(seed) * 0.65f;
             rainDepth[i] = d;
-            rainSpeed[i] = 0.65f + d * 0.95f;
-            rainLen[i] = 10f + d * 24f;
+            rainSpeed[i] = 0.68f + d * 0.95f;
+            rainLen[i] = 10f + d * 22f;
         }
 
         for (int i = 0; i < SNOW_COUNT; i++) {
@@ -267,7 +303,7 @@ public final class WeatherBackdropView extends View {
             snowY[i] = randFloat(seed);
             seed = nextRand(seed);
             float d = 0.3f + randFloat(seed) * 0.7f;
-            snowR[i] = 1.1f + d * 3.1f;
+            snowR[i] = 1.1f + d * 3.0f;
             snowSpeed[i] = 0.055f + d * 0.11f;
             seed = nextRand(seed);
             snowPhase[i] = randFloat(seed) * 6.283f;
@@ -279,13 +315,33 @@ public final class WeatherBackdropView extends View {
             seed = nextRand(seed);
             bokehX[i] = randFloat(seed);
             seed = nextRand(seed);
-            bokehY[i] = randFloat(seed);
+            bokehY[i] = randFloat(seed) * 0.75f;
             seed = nextRand(seed);
-            bokehR[i] = 3f + randFloat(seed) * 14f;
+            bokehR[i] = 3f + randFloat(seed) * 12f;
             seed = nextRand(seed);
-            bokehSpeed[i] = 0.008f + randFloat(seed) * 0.018f;
+            bokehSpeed[i] = 0.008f + randFloat(seed) * 0.016f;
             seed = nextRand(seed);
             bokehPhase[i] = randFloat(seed) * 6.283f;
+        }
+
+        for (int i = 0; i < FIREFLY_COUNT; i++) {
+            seed = nextRand(seed);
+            flyX[i] = 0.05f + randFloat(seed) * 0.90f;
+            seed = nextRand(seed);
+            flyY[i] = 0.64f + randFloat(seed) * 0.30f;
+            seed = nextRand(seed);
+            flyPhase[i] = randFloat(seed) * 6.283f;
+            seed = nextRand(seed);
+            flySpeed[i] = 0.7f + randFloat(seed) * 1.4f;
+        }
+
+        for (int i = 0; i < SPLASH_COUNT; i++) {
+            seed = nextRand(seed);
+            splashX[i] = 0.04f + randFloat(seed) * 0.92f;
+            seed = nextRand(seed);
+            splashY[i] = 0.78f + randFloat(seed) * 0.19f;
+            seed = nextRand(seed);
+            splashPhase[i] = randFloat(seed);
         }
     }
 
@@ -320,16 +376,15 @@ public final class WeatherBackdropView extends View {
                 blend = 1f;
             } else {
                 float raw = Math.max(0f, elapsed / (float) TRANSITION_MS);
-                // Smoothstep
                 blend = raw * raw * (3f - 2f * raw);
             }
         }
 
-        // 1. Sky gradient (smoothly interpolated during scene change)
-        int[] curPal = paletteFor(currentScene);
+        // 1. Sky gradient (smoothly interpolated during weather transitions)
+        int[] curPal = skyPaletteFor(currentScene);
         int topC, midC, botC;
         if (blend < 1f) {
-            int[] prevPal = paletteFor(previousScene);
+            int[] prevPal = skyPaletteFor(previousScene);
             topC = lerpColor(prevPal[0], curPal[0], blend);
             midC = lerpColor(prevPal[1], curPal[1], blend);
             botC = lerpColor(prevPal[2], curPal[2], blend);
@@ -346,23 +401,35 @@ public final class WeatherBackdropView extends View {
             cachedMidColor = midC;
             cachedBotColor = botC;
             skyPaint.setShader(new LinearGradient(
-                0f, 0f, w * 0.25f, h,
+                0f, 0f, w * 0.22f, h * 0.72f,
                 new int[] { topC, midC, botC },
-                new float[] { 0f, 0.54f, 1f },
+                new float[] { 0f, 0.56f, 1f },
                 Shader.TileMode.CLAMP
             ));
         }
         canvas.drawRect(0f, 0f, w, h, skyPaint);
 
-        // 2. Scene atmospheric layers
+        // 2. Sky celestial, cloud, and lightning layers (behind the real Yorkshire hills)
+        activeLightningFlash = 0f;
         if (blend < 1f) {
-            drawSceneAtmosphere(canvas, w, h, previousScene, 1f - blend);
-            drawSceneAtmosphere(canvas, w, h, currentScene, blend);
+            drawSkyAtmosphere(canvas, w, h, previousScene, 1f - blend);
+            drawSkyAtmosphere(canvas, w, h, currentScene, blend);
         } else {
-            drawSceneAtmosphere(canvas, w, h, currentScene, 1f);
+            drawSkyAtmosphere(canvas, w, h, currentScene, 1f);
         }
 
-        // 3. Soft radial & bottom vignette scrim so clock text is always razor-sharp
+        // 3. Photorealistic Yorkshire Grass Field (color-graded live + gentle wind ripple on foreground grass!)
+        drawPhotorealisticMeadow(canvas, w, h, previousScene, currentScene, blend);
+
+        // 4. Foreground weather effects (rain + wet grass splashes, drifting fog over field, snow, night fireflies)
+        if (blend < 1f) {
+            drawForegroundWeather(canvas, w, h, previousScene, 1f - blend);
+            drawForegroundWeather(canvas, w, h, currentScene, blend);
+        } else {
+            drawForegroundWeather(canvas, w, h, currentScene, 1f);
+        }
+
+        // 5. Gentle top/center legibility scrim so white clock typography always pops cleanly
         drawLegibilityScrim(canvas, w, h, isBrightDayScene(currentScene));
 
         if (animating) {
@@ -370,7 +437,132 @@ public final class WeatherBackdropView extends View {
         }
     }
 
-    private void drawSceneAtmosphere(Canvas canvas, int w, int h, Scene scene, float alphaMul) {
+    /**
+     * Composites the photorealistic Yorkshire grass field (or snow-dusted winter field) with real-time
+     * weather color grading, lightning flash illumination, cloud-shadow sweeps, and gentle wind-wave
+     * vertex ripple confined strictly to the foreground grass blades (keeping distant trees & walls steady).
+     */
+    private void drawPhotorealisticMeadow(Canvas canvas, int w, int h, Scene prev, Scene cur, float blend) {
+        if (meadowGreenBmp == null && meadowSnowBmp == null) return;
+
+        float prevSnow = isSnowScene(prev) ? 1f : 0f;
+        float curSnow = isSnowScene(cur) ? 1f : 0f;
+        float snowMix = prevSnow + (curSnow - prevSnow) * blend;
+
+        float[] curGrade = meadowGradeFor(cur);
+        float rMul, gMul, bMul, sat;
+        if (blend < 1f) {
+            float[] prevGrade = meadowGradeFor(prev);
+            rMul = prevGrade[0] + (curGrade[0] - prevGrade[0]) * blend;
+            gMul = prevGrade[1] + (curGrade[1] - prevGrade[1]) * blend;
+            bMul = prevGrade[2] + (curGrade[2] - prevGrade[2]) * blend;
+            sat  = prevGrade[3] + (curGrade[3] - prevGrade[3]) * blend;
+        } else {
+            rMul = curGrade[0];
+            gMul = curGrade[1];
+            bMul = curGrade[2];
+            sat  = curGrade[3];
+        }
+
+        // Briefly illuminate the real grass field during storm lightning!
+        if (activeLightningFlash > 0.03f) {
+            float boost = activeLightningFlash * 0.55f;
+            rMul = Math.min(1.25f, rMul + boost * 0.85f);
+            gMul = Math.min(1.25f, gMul + boost * 0.92f);
+            bMul = Math.min(1.35f, bMul + boost * 1.15f);
+        }
+
+        // Build subtle wind-ripple mesh over the bottom ~66% of the screen (upper ~12% is transparent sky headroom above treetops!)
+        float meadowH = Math.round(h * 0.66f);
+        float topY = h - meadowH;
+        float windAmp = windStrengthFor(cur);
+        float windFreq = 1.6f + windAmp * 1.1f;
+        float overscan = dp(10f);
+
+        int idx = 0;
+        for (int r = 0; r <= MESH_ROWS; r++) {
+            float v = r / (float) MESH_ROWS; // 0 = transparent sky above treetops, 1 = close foreground grass bottom
+            float y = topY + v * (meadowH + dp(4f));
+            // Keep horizon hills & trees (rows 0..2) 100% steady; ripple ONLY close foreground grass!
+            float swayMask = Math.max(0f, (v - 0.52f) / 0.48f);
+            swayMask = swayMask * swayMask;
+            for (int c = 0; c <= MESH_COLS; c++) {
+                float u = c / (float) MESH_COLS;
+                float x = -overscan + u * (w + overscan * 2f);
+                float dx = 0f;
+                float dy = 0f;
+                if (swayMask > 0.001f) {
+                    float wave = (float) Math.sin(simTime * windFreq - u * 7.2f + v * 1.5f);
+                    dx = wave * dp(4.5f * windAmp) * swayMask;
+                    dy = (float) Math.cos(simTime * (windFreq * 0.85f) - u * 5.0f) * dp(1.2f * windAmp) * swayMask;
+                }
+                meshVerts[idx++] = x + dx;
+                meshVerts[idx++] = y + dy;
+            }
+        }
+
+        // Apply live ColorMatrix saturation + RGB lighting balance
+        gradeMatrix.reset();
+        gradeMatrix.setSaturation(sat);
+        float[] m = gradeMatrix.getArray();
+        m[0] *= rMul; m[1] *= rMul; m[2] *= rMul;
+        m[5] *= gMul; m[6] *= gMul; m[7] *= gMul;
+        m[10] *= bMul; m[11] *= bMul; m[12] *= bMul;
+        meadowPaint.setColorFilter(new ColorMatrixColorFilter(gradeMatrix));
+
+        // Draw green meadow layer
+        if (meadowGreenBmp != null && snowMix < 0.99f) {
+            meadowPaint.setAlpha(Math.round((1f - snowMix) * 255f));
+            canvas.drawBitmapMesh(meadowGreenBmp, MESH_COLS, MESH_ROWS, meshVerts, 0, null, 0, meadowPaint);
+        }
+        // Draw snow-dusted winter Yorkshire meadow layer (smooth crossfade when snowing!)
+        if (meadowSnowBmp != null && snowMix > 0.01f) {
+            meadowPaint.setAlpha(Math.round(snowMix * 255f));
+            canvas.drawBitmapMesh(meadowSnowBmp, MESH_COLS, MESH_ROWS, meshVerts, 0, null, 0, meadowPaint);
+        }
+        meadowPaint.setAlpha(255);
+
+        // Warm golden sunlight sheen across the right-hand hills on Clear / Partly Cloudy Day
+        if (cur == Scene.CLEAR_DAY || cur == Scene.PARTLY_CLOUDY_DAY) {
+            float sheenA = (cur == Scene.CLEAR_DAY ? 48f : 24f) * blend;
+            shaderPaint.setAlpha(255);
+            shaderPaint.setShader(new RadialGradient(
+                w * 0.82f, h * 0.72f, w * 0.50f,
+                new int[] { withAlpha(Color.parseColor("#FEF08A"), sheenA), Color.TRANSPARENT },
+                new float[] { 0f, 1f },
+                Shader.TileMode.CLAMP
+            ));
+            canvas.drawRect(0f, h * 0.45f, w, h, shaderPaint);
+            shaderPaint.setShader(null);
+        }
+
+        // Subtle drifting cloud shadow sweeping across the hills on Partly Cloudy / Overcast days
+        if (cur == Scene.PARTLY_CLOUDY_DAY || cur == Scene.OVERCAST_DAY) {
+            float shadowX = ((simTime * 0.035f) % 1.5f - 0.25f) * w;
+            shaderPaint.setAlpha(255);
+            shaderPaint.setShader(new RadialGradient(
+                shadowX, h * 0.78f, w * 0.36f,
+                new int[] { Color.argb(46, 8, 16, 28), Color.TRANSPARENT },
+                new float[] { 0f, 1f },
+                Shader.TileMode.CLAMP
+            ));
+            canvas.drawRect(0f, h * 0.58f, w, h, shaderPaint);
+            shaderPaint.setShader(null);
+        }
+
+        // Soft bottom edge vignette so the bottom telemetry pill always reads crisply over dense grass
+        shaderPaint.setAlpha(255);
+        shaderPaint.setShader(new LinearGradient(
+            0f, h * 0.82f, 0f, h,
+            new int[] { Color.TRANSPARENT, Color.argb(128, 3, 7, 14) },
+            null,
+            Shader.TileMode.CLAMP
+        ));
+        canvas.drawRect(0f, h * 0.82f, w, h, shaderPaint);
+        shaderPaint.setShader(null);
+    }
+
+    private void drawSkyAtmosphere(Canvas canvas, int w, int h, Scene scene, float alphaMul) {
         if (alphaMul <= 0.01f) return;
 
         switch (scene) {
@@ -385,7 +577,7 @@ public final class WeatherBackdropView extends View {
                 drawDriftingClouds(canvas, w, h, alphaMul, true, 0.62f);
                 break;
             case PARTLY_CLOUDY_NIGHT:
-                drawStarryNight(canvas, w, h, alphaMul * 0.7f, true);
+                drawStarryNight(canvas, w, h, alphaMul * 0.70f, true);
                 drawDriftingClouds(canvas, w, h, alphaMul, false, 0.65f);
                 break;
             case OVERCAST_DAY:
@@ -397,47 +589,98 @@ public final class WeatherBackdropView extends View {
                 drawOvercastSheen(canvas, w, h, alphaMul, false);
                 break;
             case FOG_DAY:
-                drawFogLayers(canvas, w, h, alphaMul, true);
+                drawFogBands(canvas, w, h, alphaMul * 0.7f, true, false);
                 break;
             case FOG_NIGHT:
-                drawFogLayers(canvas, w, h, alphaMul, false);
+                drawFogBands(canvas, w, h, alphaMul * 0.7f, false, false);
                 break;
             case DRIZZLE:
                 drawDriftingClouds(canvas, w, h, alphaMul * 0.85f, false, 0.85f);
-                drawRain(canvas, w, h, alphaMul, 48, 0.72f, 0.14f);
                 break;
             case RAIN:
                 drawDriftingClouds(canvas, w, h, alphaMul * 0.92f, false, 0.95f);
-                drawRain(canvas, w, h, alphaMul, 90, 1.0f, 0.20f);
                 break;
             case HEAVY_RAIN:
                 drawDriftingClouds(canvas, w, h, alphaMul, false, 1.05f);
-                drawRain(canvas, w, h, alphaMul, MAX_RAIN_COUNT, 1.28f, 0.26f);
                 break;
             case STORM:
-                drawDriftingClouds(canvas, w, h, alphaMul, false, 1.1f);
+                drawDriftingClouds(canvas, w, h, alphaMul, false, 1.10f);
                 drawStormLightning(canvas, w, h, alphaMul);
-                drawRain(canvas, w, h, alphaMul, 122, 1.32f, 0.28f);
                 break;
             case SNOW_DAY:
-                drawFrostGlow(canvas, w, h, alphaMul, true);
-                drawSnow(canvas, w, h, alphaMul, true);
+                drawDriftingClouds(canvas, w, h, alphaMul * 0.55f, true, 0.75f);
                 break;
             case SNOW_NIGHT:
-                drawStarryNight(canvas, w, h, alphaMul * 0.35f, false);
-                drawFrostGlow(canvas, w, h, alphaMul, false);
-                drawSnow(canvas, w, h, alphaMul, false);
+                drawStarryNight(canvas, w, h, alphaMul * 0.42f, false);
                 break;
         }
     }
 
+    private void drawForegroundWeather(Canvas canvas, int w, int h, Scene scene, float alphaMul) {
+        if (alphaMul <= 0.01f) return;
+
+        switch (scene) {
+            case CLEAR_NIGHT:
+            case PARTLY_CLOUDY_NIGHT:
+                drawFireflies(canvas, w, h, alphaMul * (scene == Scene.CLEAR_NIGHT ? 1f : 0.65f));
+                break;
+            case FOG_DAY:
+                drawFogBands(canvas, w, h, alphaMul, true, true);
+                break;
+            case FOG_NIGHT:
+                drawFogBands(canvas, w, h, alphaMul, false, true);
+                break;
+            case DRIZZLE:
+                drawRain(canvas, w, h, alphaMul, 46, 0.74f, 0.14f, 0.45f);
+                break;
+            case RAIN:
+                drawRain(canvas, w, h, alphaMul, 90, 1.0f, 0.20f, 0.85f);
+                break;
+            case HEAVY_RAIN:
+                drawRain(canvas, w, h, alphaMul, MAX_RAIN_COUNT, 1.28f, 0.26f, 1.0f);
+                break;
+            case STORM:
+                drawRain(canvas, w, h, alphaMul, 124, 1.32f, 0.28f, 1.0f);
+                break;
+            case SNOW_DAY:
+                drawSnow(canvas, w, h, alphaMul, true);
+                break;
+            case SNOW_NIGHT:
+                drawSnow(canvas, w, h, alphaMul, false);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void drawFireflies(Canvas canvas, int w, int h, float alphaMul) {
+        shaderPaint.setAlpha(255);
+        for (int i = 0; i < FIREFLY_COUNT; i++) {
+            float fx = flyX[i] * w + dp(20f) * (float) Math.sin(simTime * flySpeed[i] * 0.55f + flyPhase[i]);
+            float fy = flyY[i] * h + dp(10f) * (float) Math.cos(simTime * flySpeed[i] * 0.75f + flyPhase[i]);
+            float glow = 0.25f + 0.75f * (0.5f + 0.5f * (float) Math.sin(simTime * (1.8f + flySpeed[i]) + flyPhase[i]));
+            float r = dp(9f + 4f * glow);
+            shaderPaint.setShader(new RadialGradient(
+                fx, fy, r,
+                new int[] {
+                    withAlpha(Color.parseColor("#FEF08A"), 220f * glow * alphaMul),
+                    withAlpha(Color.parseColor("#FACC15"), 68f * glow * alphaMul),
+                    Color.TRANSPARENT
+                },
+                new float[] { 0f, 0.35f, 1f },
+                Shader.TileMode.CLAMP
+            ));
+            canvas.drawCircle(fx, fy, r, shaderPaint);
+        }
+        shaderPaint.setShader(null);
+    }
+
     private void drawSunnySky(Canvas canvas, int w, int h, float alphaMul, boolean soft) {
         float sunX = w * 0.82f;
-        float sunY = h * 0.21f;
+        float sunY = h * 0.19f;
         float pulse = 0.5f + 0.5f * (float) Math.sin(simTime * 0.7f);
 
-        // Wide warm atmospheric bloom
-        float outerR = Math.max(w, h) * (soft ? 0.50f : 0.60f);
+        float outerR = Math.max(w, h) * (soft ? 0.48f : 0.58f);
         int halo1 = withAlpha(Color.parseColor("#FDE68A"), (soft ? 72 : 115) * alphaMul);
         int halo2 = withAlpha(Color.parseColor("#F59E0B"), (soft ? 28 : 50) * alphaMul);
         shaderPaint.setAlpha(255);
@@ -449,25 +692,23 @@ public final class WeatherBackdropView extends View {
         ));
         canvas.drawCircle(sunX, sunY, outerR, shaderPaint);
 
-        // Soft fading sunbeams radiating from sun
         canvas.save();
         canvas.translate(sunX, sunY);
-        canvas.rotate(simTime * 1.8f);
+        canvas.rotate(simTime * 1.6f);
         int rayCount = 8;
-        float rayLen = Math.max(w, h) * 0.58f;
+        float rayLen = Math.max(w, h) * 0.56f;
         shaderPaint.setShader(new LinearGradient(
             0f, 0f, 0f, rayLen,
             new int[] {
-                withAlpha(Color.parseColor("#FEF3C7"), (soft ? 18 : 30) * alphaMul),
+                withAlpha(Color.parseColor("#FEF3C7"), (soft ? 16 : 28) * alphaMul),
                 Color.TRANSPARENT
             },
             null,
             Shader.TileMode.CLAMP
         ));
         for (int i = 0; i < rayCount; i++) {
-            float angle = (360f / rayCount) * i;
             canvas.save();
-            canvas.rotate(angle);
+            canvas.rotate((360f / rayCount) * i);
             boltPath.reset();
             boltPath.moveTo(0f, 0f);
             boltPath.lineTo(-rayLen * 0.08f, rayLen);
@@ -478,8 +719,7 @@ public final class WeatherBackdropView extends View {
         }
         canvas.restore();
 
-        // Crisp luminous sun core
-        float coreR = dp(soft ? 26f : 32f) * (0.97f + 0.05f * pulse);
+        float coreR = dp(soft ? 24f : 30f) * (0.97f + 0.05f * pulse);
         shaderPaint.setShader(new RadialGradient(
             sunX, sunY, coreR * 2.5f,
             new int[] {
@@ -492,20 +732,10 @@ public final class WeatherBackdropView extends View {
             Shader.TileMode.CLAMP
         ));
         canvas.drawCircle(sunX, sunY, coreR * 2.5f, shaderPaint);
-
-        // Warm horizon glow on lower-right
-        float horR = w * 0.58f;
-        shaderPaint.setShader(new RadialGradient(
-            w * 0.78f, h * 1.08f, horR,
-            new int[] { withAlpha(Color.parseColor("#FDBA74"), (soft ? 36 : 64) * alphaMul), Color.TRANSPARENT },
-            new float[] { 0f, 1f },
-            Shader.TileMode.CLAMP
-        ));
-        canvas.drawCircle(w * 0.78f, h * 1.08f, horR, shaderPaint);
         shaderPaint.setShader(null);
 
-        // Gentle floating sunlit dust motes
         if (!soft) {
+            fxPaint.setShader(null);
             for (int i = 0; i < BOKEH_COUNT; i++) {
                 float bx = ((bokehX[i] + simTime * bokehSpeed[i]) % 1.1f - 0.05f) * w;
                 float by = (bokehY[i] + 0.025f * (float) Math.sin(simTime * 0.6f + bokehPhase[i])) * h;
@@ -517,7 +747,6 @@ public final class WeatherBackdropView extends View {
     }
 
     private void drawStarryNight(Canvas canvas, int w, int h, float alphaMul, boolean drawMoon) {
-        // Subtle aurora / indigo atmospheric depth tint
         shaderPaint.setAlpha(255);
         shaderPaint.setShader(new RadialGradient(
             w * 0.24f, h * 0.16f, w * 0.65f,
@@ -528,7 +757,7 @@ public final class WeatherBackdropView extends View {
         canvas.drawCircle(w * 0.24f, h * 0.16f, w * 0.65f, shaderPaint);
         shaderPaint.setShader(null);
 
-        // Twinkling starfield
+        fxPaint.setShader(null);
         for (int i = 0; i < STAR_COUNT; i++) {
             float tw = 0.35f + 0.65f * (float) Math.sin(simTime * starSpeed[i] + starPhase[i]);
             float sx = starX[i] * w;
@@ -542,16 +771,15 @@ public final class WeatherBackdropView extends View {
             }
         }
 
-        // Occasional gentle shooting star (once every ~10 seconds for 0.65s)
         float cycle = simTime % 10.5f;
         if (cycle < 0.65f) {
             float p = cycle / 0.65f;
             float startX = w * 0.62f;
-            float startY = h * 0.12f;
+            float startY = h * 0.11f;
             float headX = startX - p * w * 0.24f;
-            float headY = startY + p * h * 0.18f;
+            float headY = startY + p * h * 0.15f;
             float tailX = headX + w * 0.08f * (1f - p * 0.35f);
-            float tailY = headY - h * 0.06f * (1f - p * 0.35f);
+            float tailY = headY - h * 0.052f * (1f - p * 0.35f);
             float fade = (float) Math.sin(p * Math.PI);
             strokePaint.setAlpha(255);
             strokePaint.setStrokeWidth(dp(1.6f));
@@ -567,10 +795,9 @@ public final class WeatherBackdropView extends View {
 
         if (drawMoon) {
             float mx = w * 0.83f;
-            float my = h * 0.22f;
-            float mr = dp(24f);
+            float my = h * 0.20f;
+            float mr = dp(22f);
 
-            // Moonlight halo
             shaderPaint.setAlpha(255);
             shaderPaint.setShader(new RadialGradient(
                 mx, my, mr * 5.2f,
@@ -585,7 +812,6 @@ public final class WeatherBackdropView extends View {
             canvas.drawCircle(mx, my, mr * 5.2f, shaderPaint);
             shaderPaint.setShader(null);
 
-            // Razor-crisp crescent moon via geometric circle difference
             boltPath.reset();
             boltPath.addCircle(mx, my, mr, Path.Direction.CW);
             moonCutPath.reset();
@@ -600,33 +826,31 @@ public final class WeatherBackdropView extends View {
         int cloudBase = isDay ? Color.parseColor("#F8FAFC") : Color.parseColor("#64748B");
         int cloudShadow = isDay ? Color.parseColor("#CBD5E1") : Color.parseColor("#1E293B");
 
-        // Back layer: slower, wider clouds
         int backCount = densityScale >= 0.9f ? 6 : 4;
         for (int i = 0; i < backCount; i++) {
             float speed = (0.008f + (i % 3) * 0.003f) * (densityScale > 0.95f ? 1.2f : 1.0f);
             float fracX = ((i * 0.27f + simTime * speed) % 1.45f) - 0.22f;
             float cx = fracX * w;
-            float cy = h * (0.14f + (i % 3) * 0.12f);
-            float scale = (0.85f + (i % 3) * 0.24f) * (w / 480f);
-            drawCloudPuff(canvas, cx, cy, scale, cloudShadow, (isDay ? 56f : 72f) * alphaMul);
+            float cy = h * (0.11f + (i % 3) * 0.10f);
+            float scale = (0.85f + (i % 3) * 0.22f) * (w / 480f);
+            drawCloudPuff(canvas, cx, cy, scale, cloudShadow, (isDay ? 54f : 70f) * alphaMul);
         }
 
-        // Front layer: slightly faster, brighter highlights
         int frontCount = densityScale >= 0.9f ? 5 : 3;
         for (int i = 0; i < frontCount; i++) {
             float speed = 0.015f + (i % 2) * 0.006f;
             float fracX = ((0.14f + i * 0.34f + simTime * speed) % 1.50f) - 0.25f;
             float cx = fracX * w;
-            float cy = h * (0.20f + (i % 2) * 0.15f);
-            float scale = (0.95f + (i % 2) * 0.28f) * (w / 480f);
-            drawCloudPuff(canvas, cx, cy, scale, cloudBase, (isDay ? 66f : 44f) * alphaMul);
+            float cy = h * (0.17f + (i % 2) * 0.12f);
+            float scale = (0.95f + (i % 2) * 0.26f) * (w / 480f);
+            drawCloudPuff(canvas, cx, cy, scale, cloudBase, (isDay ? 64f : 42f) * alphaMul);
         }
     }
 
     private void drawCloudPuff(Canvas canvas, float cx, float cy, float scale, int color, float alpha) {
-        float r1 = dp(42f) * scale;
-        float r2 = dp(32f) * scale;
-        float r3 = dp(35f) * scale;
+        float r1 = dp(40f) * scale;
+        float r2 = dp(30f) * scale;
+        float r3 = dp(33f) * scale;
 
         shaderPaint.setAlpha(255);
         shaderPaint.setShader(new RadialGradient(
@@ -671,14 +895,16 @@ public final class WeatherBackdropView extends View {
         shaderPaint.setShader(null);
     }
 
-    private void drawFogLayers(Canvas canvas, int w, int h, float alphaMul, boolean isDay) {
+    private void drawFogBands(Canvas canvas, int w, int h, float alphaMul, boolean isDay, boolean overGrass) {
         int fogColor = isDay ? Color.parseColor("#E2E8F0") : Color.parseColor("#94A3B8");
         shaderPaint.setAlpha(255);
-        for (int i = 0; i < 5; i++) {
-            float yCenter = h * (0.28f + i * 0.16f) + dp(8f) * (float) Math.sin(simTime * (0.28f + i * 0.07f) + i * 1.7f);
-            float bandH = h * (0.22f + (i % 2) * 0.08f);
+        int start = overGrass ? 2 : 0;
+        int end = overGrass ? 5 : 2;
+        for (int i = start; i < end; i++) {
+            float yCenter = h * (0.28f + i * 0.16f) + dp(7f) * (float) Math.sin(simTime * (0.28f + i * 0.07f) + i * 1.7f);
+            float bandH = h * (0.20f + (i % 2) * 0.07f);
             float xShift = ((simTime * (0.018f + i * 0.005f) * (i % 2 == 0 ? 1f : -1f)) % 1f) * w;
-            float peakAlpha = (isDay ? (48f + i * 9f) : (32f + i * 7f)) * alphaMul;
+            float peakAlpha = (isDay ? (48f + i * 9f) : (32f + i * 6f)) * alphaMul;
 
             shaderPaint.setShader(new LinearGradient(
                 0f, yCenter - bandH * 0.5f, 0f, yCenter + bandH * 0.5f,
@@ -688,11 +914,10 @@ public final class WeatherBackdropView extends View {
             ));
             canvas.drawRect(0f, yCenter - bandH * 0.5f, w, yCenter + bandH * 0.5f, shaderPaint);
 
-            // Soft horizontal drifting mist puff
             float puffX = (xShift + w) % w;
             shaderPaint.setShader(new RadialGradient(
                 puffX, yCenter, w * 0.42f,
-                new int[] { withAlpha(fogColor, peakAlpha * 0.65f), Color.TRANSPARENT },
+                new int[] { withAlpha(fogColor, peakAlpha * 0.62f), Color.TRANSPARENT },
                 new float[] { 0f, 1f },
                 Shader.TileMode.CLAMP
             ));
@@ -701,9 +926,10 @@ public final class WeatherBackdropView extends View {
         shaderPaint.setShader(null);
     }
 
-    private void drawRain(Canvas canvas, int w, int h, float alphaMul, int count, float speedMul, float windSlope) {
+    private void drawRain(Canvas canvas, int w, int h, float alphaMul, int count, float speedMul, float windSlope, float splashStrength) {
         int n = Math.min(count, MAX_RAIN_COUNT);
         int dropTint = Color.parseColor("#BAE6FD");
+        strokePaint.setShader(null);
 
         for (int i = 0; i < n; i++) {
             float depth = rainDepth[i];
@@ -715,17 +941,31 @@ public final class WeatherBackdropView extends View {
             float x2 = x1 - len * windSlope;
             float y2 = y1 + len;
 
-            float alpha = (34f + depth * 112f) * alphaMul;
+            float alpha = (34f + depth * 116f) * alphaMul;
             strokePaint.setColor(withAlpha(dropTint, alpha));
             strokePaint.setStrokeWidth(dp(0.75f + depth * 1.1f));
             canvas.drawLine(x1, y1, x2, y2, strokePaint);
         }
 
-        // Subtle cool rain mist glow along the bottom edge
+        int spCount = Math.round(SPLASH_COUNT * splashStrength);
+        strokePaint.setStrokeWidth(dp(1.0f));
+        for (int i = 0; i < spCount; i++) {
+            float p = (simTime * 2.4f + splashPhase[i]) % 1f;
+            if (p > 0.55f) continue;
+            float t = p / 0.55f;
+            float sx = splashX[i] * w;
+            float sy = splashY[i] * h;
+            float rad = dp(2.0f + t * 5.5f);
+            float lift = dp(3.5f * (float) Math.sin(t * Math.PI));
+            strokePaint.setColor(withAlpha(dropTint, 128f * (1f - t) * alphaMul));
+            canvas.drawLine(sx - rad * 0.4f, sy, sx - rad, sy - lift, strokePaint);
+            canvas.drawLine(sx + rad * 0.4f, sy, sx + rad, sy - lift, strokePaint);
+        }
+
         shaderPaint.setAlpha(255);
         shaderPaint.setShader(new LinearGradient(
             0f, h * 0.78f, 0f, h,
-            new int[] { Color.TRANSPARENT, withAlpha(Color.parseColor("#38BDF8"), 34 * alphaMul) },
+            new int[] { Color.TRANSPARENT, withAlpha(Color.parseColor("#38BDF8"), 28 * alphaMul) },
             null,
             Shader.TileMode.CLAMP
         ));
@@ -746,7 +986,6 @@ public final class WeatherBackdropView extends View {
         float age = simTime - lightningStartAt;
         if (age < 0f || age > 0.65f) return;
 
-        // Natural double-flicker envelope
         float flash = 0f;
         if (age < 0.08f) {
             flash = 1f - (age / 0.08f) * 0.35f;
@@ -760,14 +999,15 @@ public final class WeatherBackdropView extends View {
         }
         if (flash <= 0.02f) return;
 
-        // Soft upper-cloud sheet illumination
+        activeLightningFlash = Math.max(activeLightningFlash, flash * alphaMul);
+
         float bx = w * lightningXFrac;
         shaderPaint.setAlpha(255);
         shaderPaint.setShader(new RadialGradient(
-            bx, h * 0.14f, w * 0.72f,
+            bx, h * 0.16f, w * 0.74f,
             new int[] {
-                withAlpha(Color.parseColor("#E0E7FF"), 125 * flash * alphaMul),
-                withAlpha(Color.parseColor("#818CF8"), 48 * flash * alphaMul),
+                withAlpha(Color.parseColor("#E0E7FF"), 128 * flash * alphaMul),
+                withAlpha(Color.parseColor("#818CF8"), 50 * flash * alphaMul),
                 Color.TRANSPARENT
             },
             new float[] { 0f, 0.45f, 1f },
@@ -776,7 +1016,6 @@ public final class WeatherBackdropView extends View {
         canvas.drawRect(0f, 0f, w, h, shaderPaint);
         shaderPaint.setShader(null);
 
-        // Jagged branching bolt during peak flash
         if (flash > 0.30f) {
             boltPath.reset();
             branchPath.reset();
@@ -789,7 +1028,7 @@ public final class WeatherBackdropView extends View {
                 s = nextRand(s);
                 float jitter = (randFloat(s) - 0.5f) * dp(44f);
                 curX += jitter;
-                curY = h * (0.09f * i);
+                curY = h * (0.095f * i);
                 boltPath.lineTo(curX, curY);
                 if (i == 3) {
                     branchPath.moveTo(curX, curY);
@@ -798,14 +1037,13 @@ public final class WeatherBackdropView extends View {
                 }
             }
 
-            // Outer purple-cyan glow
+            strokePaint.setShader(null);
             strokePaint.setColor(withAlpha(Color.parseColor("#A5B4FC"), 130 * flash * alphaMul));
             strokePaint.setStrokeWidth(dp(6.5f));
             canvas.drawPath(boltPath, strokePaint);
             strokePaint.setStrokeWidth(dp(3.5f));
             canvas.drawPath(branchPath, strokePaint);
 
-            // Crisp white bolt core
             strokePaint.setColor(withAlpha(Color.WHITE, 235 * flash * alphaMul));
             strokePaint.setStrokeWidth(dp(2.0f));
             canvas.drawPath(boltPath, strokePaint);
@@ -814,19 +1052,8 @@ public final class WeatherBackdropView extends View {
         }
     }
 
-    private void drawFrostGlow(Canvas canvas, int w, int h, float alphaMul, boolean isDay) {
-        shaderPaint.setAlpha(255);
-        shaderPaint.setShader(new LinearGradient(
-            0f, h * 0.65f, 0f, h,
-            new int[] { Color.TRANSPARENT, withAlpha(Color.parseColor("#E0F2FE"), (isDay ? 56 : 36) * alphaMul) },
-            null,
-            Shader.TileMode.CLAMP
-        ));
-        canvas.drawRect(0f, h * 0.65f, w, h, shaderPaint);
-        shaderPaint.setShader(null);
-    }
-
     private void drawSnow(Canvas canvas, int w, int h, float alphaMul, boolean isDay) {
+        fxPaint.setShader(null);
         for (int i = 0; i < SNOW_COUNT; i++) {
             float yFrac = (snowY[i] + simTime * snowSpeed[i]) % 1.12f - 0.06f;
             float sway = snowDrift[i] * (float) Math.sin(simTime * 1.1f + snowPhase[i]);
@@ -835,31 +1062,28 @@ public final class WeatherBackdropView extends View {
             float y = yFrac * h;
             float r = dp(snowR[i]);
 
-            float alpha = (isDay ? 140f : 120f) + (snowR[i] / 4.2f) * 95f;
-            fxPaint.setColor(withAlpha(Color.parseColor("#F0F9FF"), Math.min(240f, alpha) * alphaMul));
+            float alpha = (isDay ? 145f : 125f) + (snowR[i] / 4.2f) * 95f;
+            fxPaint.setColor(withAlpha(Color.parseColor("#F0F9FF"), Math.min(242f, alpha) * alphaMul));
             canvas.drawCircle(x, y, r, fxPaint);
-            if (snowR[i] > 2.5f) {
-                fxPaint.setColor(withAlpha(Color.parseColor("#BAE6FD"), 45f * alphaMul));
+            if (snowR[i] > 2.4f) {
+                fxPaint.setColor(withAlpha(Color.parseColor("#BAE6FD"), 48f * alphaMul));
                 canvas.drawCircle(x, y, r * 2.1f, fxPaint);
             }
         }
     }
 
     private void drawLegibilityScrim(Canvas canvas, int w, int h, boolean brightDay) {
-        // Gentle centered-left dark wash + top/bottom edge vignette so white typography pops cleanly
-        int centerAlpha = brightDay ? 92 : 44;
-        int edgeAlpha = brightDay ? 128 : 96;
-        scrimPaint.setShader(new LinearGradient(
-            0f, 0f, 0f, h,
+        scrimPaint.setShader(new RadialGradient(
+            w * 0.50f, h * 0.34f, w * 0.44f,
             new int[] {
-                Color.argb(brightDay ? 72 : 48, 4, 8, 18),
-                Color.argb(centerAlpha, 4, 8, 18),
-                Color.argb(edgeAlpha, 3, 6, 14)
+                Color.argb(brightDay ? 88 : 36, 4, 8, 18),
+                Color.argb(brightDay ? 40 : 12, 4, 8, 18),
+                Color.TRANSPARENT
             },
-            new float[] { 0f, 0.52f, 1f },
+            new float[] { 0f, 0.55f, 1f },
             Shader.TileMode.CLAMP
         ));
-        canvas.drawRect(0f, 0f, w, h, scrimPaint);
+        canvas.drawRect(0f, 0f, w, h * 0.72f, scrimPaint);
     }
 
     private static boolean isBrightDayScene(Scene scene) {
@@ -870,36 +1094,81 @@ public final class WeatherBackdropView extends View {
             || scene == Scene.SNOW_DAY;
     }
 
-    private static int[] paletteFor(Scene scene) {
+    private static boolean isSnowScene(Scene scene) {
+        return scene == Scene.SNOW_DAY || scene == Scene.SNOW_NIGHT;
+    }
+
+    private static float windStrengthFor(Scene scene) {
+        switch (scene) {
+            case STORM:               return 2.15f;
+            case HEAVY_RAIN:          return 1.65f;
+            case RAIN:                return 1.25f;
+            case DRIZZLE:             return 0.85f;
+            case OVERCAST_DAY:
+            case OVERCAST_NIGHT:      return 0.95f;
+            case PARTLY_CLOUDY_DAY:
+            case PARTLY_CLOUDY_NIGHT: return 0.70f;
+            case CLEAR_DAY:           return 0.55f;
+            case SNOW_DAY:
+            case SNOW_NIGHT:          return 0.45f;
+            case FOG_DAY:
+            case FOG_NIGHT:
+            case CLEAR_NIGHT:
+            default:                  return 0.35f;
+        }
+    }
+
+    /** Returns { rMul, gMul, bMul, saturation } weather color-grading for the photorealistic Yorkshire field. */
+    private static float[] meadowGradeFor(Scene scene) {
+        switch (scene) {
+            case CLEAR_DAY:           return new float[] { 1.06f, 1.05f, 0.92f, 1.12f };
+            case CLEAR_NIGHT:         return new float[] { 0.24f, 0.34f, 0.52f, 0.65f };
+            case PARTLY_CLOUDY_DAY:   return new float[] { 0.94f, 0.96f, 0.94f, 1.00f };
+            case PARTLY_CLOUDY_NIGHT: return new float[] { 0.28f, 0.36f, 0.50f, 0.62f };
+            case OVERCAST_DAY:        return new float[] { 0.74f, 0.78f, 0.82f, 0.75f };
+            case OVERCAST_NIGHT:      return new float[] { 0.28f, 0.34f, 0.42f, 0.55f };
+            case FOG_DAY:             return new float[] { 0.78f, 0.82f, 0.86f, 0.52f };
+            case FOG_NIGHT:           return new float[] { 0.32f, 0.38f, 0.46f, 0.48f };
+            case DRIZZLE:             return new float[] { 0.52f, 0.62f, 0.68f, 0.85f };
+            case RAIN:                return new float[] { 0.42f, 0.52f, 0.62f, 0.82f };
+            case HEAVY_RAIN:          return new float[] { 0.34f, 0.44f, 0.54f, 0.78f };
+            case STORM:               return new float[] { 0.26f, 0.32f, 0.44f, 0.65f };
+            case SNOW_DAY:            return new float[] { 0.94f, 0.97f, 1.04f, 0.92f };
+            case SNOW_NIGHT:          return new float[] { 0.42f, 0.52f, 0.68f, 0.72f };
+            default:                  return new float[] { 0.70f, 0.75f, 0.80f, 0.85f };
+        }
+    }
+
+    private static int[] skyPaletteFor(Scene scene) {
         switch (scene) {
             case CLEAR_DAY:
-                return new int[] { Color.parseColor("#0B3A75"), Color.parseColor("#1D6AB8"), Color.parseColor("#4DA0D6") };
+                return new int[] { Color.parseColor("#0B3A75"), Color.parseColor("#1D6AB8"), Color.parseColor("#65B4E4") };
             case CLEAR_NIGHT:
                 return new int[] { Color.parseColor("#030712"), Color.parseColor("#0B1633"), Color.parseColor("#16284F") };
             case PARTLY_CLOUDY_DAY:
-                return new int[] { Color.parseColor("#183E6B"), Color.parseColor("#336899"), Color.parseColor("#6B95B8") };
+                return new int[] { Color.parseColor("#183E6B"), Color.parseColor("#336899"), Color.parseColor("#7AA6C9") };
             case PARTLY_CLOUDY_NIGHT:
                 return new int[] { Color.parseColor("#070D1D"), Color.parseColor("#121F3A"), Color.parseColor("#213454") };
             case OVERCAST_DAY:
-                return new int[] { Color.parseColor("#233042"), Color.parseColor("#394B61"), Color.parseColor("#54677D") };
+                return new int[] { Color.parseColor("#233042"), Color.parseColor("#3B4D63"), Color.parseColor("#61758A") };
             case OVERCAST_NIGHT:
                 return new int[] { Color.parseColor("#090E18"), Color.parseColor("#151F2E"), Color.parseColor("#243145") };
             case FOG_DAY:
-                return new int[] { Color.parseColor("#293A44"), Color.parseColor("#475E6B"), Color.parseColor("#6E8490") };
+                return new int[] { Color.parseColor("#2B3D47"), Color.parseColor("#4E6673"), Color.parseColor("#7D94A0") };
             case FOG_NIGHT:
-                return new int[] { Color.parseColor("#0D151D"), Color.parseColor("#1B2A35"), Color.parseColor("#2B3D4A") };
+                return new int[] { Color.parseColor("#0D151D"), Color.parseColor("#1B2A35"), Color.parseColor("#2E4250") };
             case DRIZZLE:
-                return new int[] { Color.parseColor("#112136"), Color.parseColor("#1D334D"), Color.parseColor("#2B4663") };
+                return new int[] { Color.parseColor("#112136"), Color.parseColor("#1D334D"), Color.parseColor("#2F4B69") };
             case RAIN:
-                return new int[] { Color.parseColor("#0A1626"), Color.parseColor("#14263D"), Color.parseColor("#213954") };
+                return new int[] { Color.parseColor("#0A1626"), Color.parseColor("#14263D"), Color.parseColor("#223B57") };
             case HEAVY_RAIN:
                 return new int[] { Color.parseColor("#07101C"), Color.parseColor("#101F33"), Color.parseColor("#1A2E47") };
             case STORM:
-                return new int[] { Color.parseColor("#060612"), Color.parseColor("#14122B"), Color.parseColor("#231F45") };
+                return new int[] { Color.parseColor("#060612"), Color.parseColor("#14122B"), Color.parseColor("#242047") };
             case SNOW_DAY:
-                return new int[] { Color.parseColor("#1D3554"), Color.parseColor("#38587A"), Color.parseColor("#6B8CAE") };
+                return new int[] { Color.parseColor("#1D3554"), Color.parseColor("#38587A"), Color.parseColor("#7597B8") };
             case SNOW_NIGHT:
-                return new int[] { Color.parseColor("#081224"), Color.parseColor("#142540"), Color.parseColor("#243C5E") };
+                return new int[] { Color.parseColor("#081224"), Color.parseColor("#142540"), Color.parseColor("#264063") };
             default:
                 return new int[] { Color.parseColor("#050811"), Color.parseColor("#0E172A"), Color.parseColor("#1B2845") };
         }

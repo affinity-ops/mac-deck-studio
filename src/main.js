@@ -842,7 +842,7 @@ if (!gotSingleInstanceLock) {
       renderScriptPath: getResourcePath("render_tiles.js"),
       defaultConfigPath: getResourcePath("default_deck_config.json"),
       clientApkPath,
-      clientApkVersion: "2.2.0",
+      clientApkVersion: "2.2.1",
       initialAllowedIp: null,
       onChange: () => pushStatusToRenderer(),
       onVoiceTrigger: () => {
