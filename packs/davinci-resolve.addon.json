@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "davinci-resolve",
+  "name": "DaVinci Resolve",
+  "version": "1.0.0",
+  "author": "Affinity Smart AI",
+  "category": "Video",
+  "description": "Instant Cut/Edit/Fusion/Color/Fairlight/Deliver page switching, Blade, Grab Still, Bypass Color Grades, and Loop.",
+  "color": "#0F172A",
+  "accent": "#60A5FA",
+  "symbol": "film.fill",
+  "pageName": "resolve",
+  "autoSwitchApps": ["DaVinci Resolve"],
+  "actions": [
+    { "id": "play_stop", "label": "Play / Stop", "color": "#16A34A", "symbol": "playpause.fill", "driver": "hotkey", "key": "space", "modifiers": [] },
+    { "id": "cut_page", "label": "Cut Page", "color": "#0A84FF", "symbol": "scissors", "driver": "hotkey", "key": "3", "modifiers": ["shift"] },
+    { "id": "edit_page", "label": "Edit Page", "color": "#2563EB", "symbol": "rectangle.3.group.fill", "driver": "hotkey", "key": "4", "modifiers": ["shift"] },
+    { "id": "fusion_page", "label": "Fusion", "color": "#7C3AED", "symbol": "sparkles", "driver": "hotkey", "key": "5", "modifiers": ["shift"] },
+    { "id": "color_page", "label": "Color Page", "color": "#D97706", "symbol": "paintbrush.fill", "driver": "hotkey", "key": "6", "modifiers": ["shift"] },
+    { "id": "fairlight_page", "label": "Fairlight", "color": "#0F766E", "symbol": "waveform", "driver": "hotkey", "key": "7", "modifiers": ["shift"] },
+    { "id": "deliver_page", "label": "Deliver", "color": "#16A34A", "symbol": "paperplane.fill", "driver": "hotkey", "key": "8", "modifiers": ["shift"] },
+    { "id": "blade_cut", "label": "Razor Cut", "color": "#DC2626", "symbol": "scissors", "driver": "hotkey", "key": "b", "modifiers": ["command"] },
+    { "id": "grab_still", "label": "Grab Still", "color": "#0284C7", "symbol": "camera.fill", "driver": "hotkey", "key": "g", "modifiers": ["command", "option"] },
+    { "id": "bypass_color", "label": "Bypass Grade", "color": "#4F46E5", "symbol": "wand.and.stars", "driver": "hotkey", "key": "d", "modifiers": ["shift"] },
+    { "id": "add_marker", "label": "Marker", "color": "#E86F00", "symbol": "star.fill", "driver": "hotkey", "key": "m", "modifiers": [] },
+    { "id": "undo", "label": "Undo", "color": "#475569", "symbol": "arrow.uturn.backward", "driver": "hotkey", "key": "z", "modifiers": ["command"] }
+  ]
+}

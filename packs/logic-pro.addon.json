@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "logic-pro",
+  "name": "Logic Pro Studio",
+  "version": "1.0.0",
+  "author": "Affinity Smart AI",
+  "category": "Pro Audio",
+  "description": "Record, Cycle, Metronome, Low Latency Mode, Split at Playhead, Mixer, Smart Controls, and Bounce Project via Menu Bar.",
+  "color": "#0F766E",
+  "accent": "#34D399",
+  "symbol": "music.note",
+  "pageName": "logicpro",
+  "autoSwitchApps": ["Logic Pro", "Logic Pro X"],
+  "actions": [
+    { "id": "play_stop", "label": "Play / Stop", "color": "#16A34A", "symbol": "playpause.fill", "driver": "hotkey", "key": "space", "modifiers": [] },
+    { "id": "record", "label": "Record (R)", "color": "#DC2626", "symbol": "record.circle.fill", "driver": "hotkey", "key": "r", "modifiers": [] },
+    { "id": "cycle", "label": "Cycle (C)", "color": "#D97706", "symbol": "arrow.triangle.2.circlepath", "driver": "hotkey", "key": "c", "modifiers": [] },
+    { "id": "metronome", "label": "Click (K)", "color": "#7C3AED", "symbol": "waveform", "driver": "hotkey", "key": "k", "modifiers": [] },
+    { "id": "split_playhead", "label": "Split Clip", "color": "#0A84FF", "symbol": "scissors", "driver": "hotkey", "key": "t", "modifiers": ["command"] },
+    { "id": "toggle_mixer", "label": "Mixer (X)", "color": "#0F766E", "symbol": "slider.horizontal.3", "driver": "hotkey", "key": "x", "modifiers": [] },
+    { "id": "smart_controls", "label": "Controls (B)", "color": "#0284C7", "symbol": "sparkles", "driver": "hotkey", "key": "b", "modifiers": [] },
+    { "id": "mute_track", "label": "Mute (M)", "color": "#334155", "symbol": "speaker.slash.fill", "driver": "hotkey", "key": "m", "modifiers": [] },
+    { "id": "solo_track", "label": "Solo (S)", "color": "#E86F00", "symbol": "headphones", "driver": "hotkey", "key": "s", "modifiers": [] },
+    { "id": "bounce_proj", "label": "Bounce...", "color": "#16A34A", "symbol": "paperplane.fill", "driver": "menu_click", "appName": "Logic Pro", "menuPath": ["File", "Bounce", "Project or Section..."] },
+    { "id": "undo", "label": "Undo", "color": "#475569", "symbol": "arrow.uturn.backward", "driver": "hotkey", "key": "z", "modifiers": ["command"] }
+  ]
+}

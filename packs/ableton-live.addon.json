@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "ableton-live",
+  "name": "Ableton Live (Hotkey + OSC)",
+  "version": "1.0.0",
+  "author": "Affinity Smart AI",
+  "category": "Pro Audio",
+  "description": "Session/Arrangement switch, Record, Quantize, Loop, Consolidate, plus native AbletonOSC Play/Stop/Metronome triggers.",
+  "color": "#334155",
+  "accent": "#F59E0B",
+  "symbol": "waveform",
+  "pageName": "ableton",
+  "autoSwitchApps": ["Ableton Live", "Live"],
+  "actions": [
+    { "id": "play_stop", "label": "Play / Stop", "color": "#16A34A", "symbol": "playpause.fill", "driver": "hotkey", "key": "space", "modifiers": [] },
+    { "id": "record", "label": "Record", "color": "#DC2626", "symbol": "record.circle.fill", "driver": "hotkey", "key": "f9", "modifiers": [] },
+    { "id": "toggle_view", "label": "Sess / Arr", "color": "#0A84FF", "symbol": "rectangle.3.group.fill", "driver": "hotkey", "key": "tab", "modifiers": [] },
+    { "id": "loop_toggle", "label": "Loop", "color": "#D97706", "symbol": "arrow.triangle.2.circlepath", "driver": "hotkey", "key": "l", "modifiers": ["command"] },
+    { "id": "quantize", "label": "Quantize", "color": "#7C3AED", "symbol": "wand.and.stars", "driver": "hotkey", "key": "u", "modifiers": ["command"] },
+    { "id": "consolidate", "label": "Consolidate", "color": "#0F766E", "symbol": "square.stack.3d.up.fill", "driver": "hotkey", "key": "j", "modifiers": ["command"] },
+    { "id": "osc_play", "label": "OSC Play", "color": "#16A34A", "symbol": "waveform", "driver": "osc_send", "host": "127.0.0.1", "port": 11000, "address": "/live/song/start_playing", "argsText": "" },
+    { "id": "osc_stop", "label": "OSC Stop", "color": "#B91C1C", "symbol": "stop.circle.fill", "driver": "osc_send", "host": "127.0.0.1", "port": 11000, "address": "/live/song/stop_playing", "argsText": "" },
+    { "id": "osc_tap", "label": "OSC Tap BPM", "color": "#4F46E5", "symbol": "bolt.fill", "driver": "osc_send", "host": "127.0.0.1", "port": 11000, "address": "/live/song/tap_tempo", "argsText": "" },
+    { "id": "undo", "label": "Undo", "color": "#475569", "symbol": "arrow.uturn.backward", "driver": "hotkey", "key": "z", "modifiers": ["command"] }
+  ]
+}

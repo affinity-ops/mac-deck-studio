@@ -56,6 +56,11 @@ contextBridge.exposeInMainWorld("macDeck", {
   testObs: () => ipcRenderer.invoke("studio:testObs"),
   testHomeAssistant: () => ipcRenderer.invoke("studio:testHomeAssistant"),
   listAudioDevices: () => ipcRenderer.invoke("studio:listAudioDevices"),
+  fetchOnlineCatalog: (forceRefresh) => ipcRenderer.invoke("studio:fetchOnlineCatalog", Boolean(forceRefresh)),
+  installOnlinePack: (file, addPage = false) => ipcRenderer.invoke("studio:installOnlinePack", { file, addPage }),
+  testElgato: () => ipcRenderer.invoke("studio:testElgato"),
+  testWled: () => ipcRenderer.invoke("studio:testWled"),
+  testMidi: () => ipcRenderer.invoke("studio:testMidi"),
   getWebPairingInfo: () => ipcRenderer.invoke("studio:getWebPairingInfo"),
   rotatePairingPin: () => ipcRenderer.invoke("studio:rotatePairingPin"),
   onOpenAbout: (handler) => {

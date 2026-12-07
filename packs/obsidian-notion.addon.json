@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "obsidian-notion",
+  "name": "Obsidian & Notion Knowledge Desk",
+  "version": "1.0.0",
+  "author": "Affinity Smart AI",
+  "category": "Productivity",
+  "description": "Quick Switcher, Command Palette, New Note, Toggle Sidebar, Search Vault, Graph View, Focus Mode, and Export PDF.",
+  "color": "#4F46E5",
+  "accent": "#A78BFA",
+  "symbol": "doc.on.doc.fill",
+  "pageName": "notes",
+  "autoSwitchApps": ["Obsidian", "Notion"],
+  "actions": [
+    { "id": "quick_switch", "label": "Quick Open", "color": "#4F46E5", "symbol": "magnifyingglass", "driver": "hotkey", "key": "o", "modifiers": ["command"] },
+    { "id": "cmd_palette", "label": "Cmd Palette", "color": "#7C3AED", "symbol": "sparkles", "driver": "hotkey", "key": "p", "modifiers": ["command"] },
+    { "id": "new_note", "label": "New Note", "color": "#0A84FF", "symbol": "plus.square.fill", "driver": "hotkey", "key": "n", "modifiers": ["command"] },
+    { "id": "search_all", "label": "Search All", "color": "#2563EB", "symbol": "magnifyingglass", "driver": "hotkey", "key": "f", "modifiers": ["command", "shift"] },
+    { "id": "toggle_side", "label": "Sidebar", "color": "#334155", "symbol": "rectangle.lefthalf.filled", "driver": "hotkey", "key": "\\", "modifiers": ["command"] },
+    { "id": "graph_view", "label": "Graph View", "color": "#0F766E", "symbol": "antenna.radiowaves.left.and.right", "driver": "hotkey", "key": "g", "modifiers": ["command"] },
+    { "id": "focus_25", "label": "Focus 25m", "color": "#D97706", "symbol": "clock.fill", "driver": "pomodoro_start", "mode": "focus", "minutes": 25 },
+    { "id": "export_pdf", "label": "Export PDF", "color": "#16A34A", "symbol": "paperplane.fill", "driver": "menu_click", "appName": "", "menuPath": ["File", "Export..."] },
+    { "id": "undo", "label": "Undo", "color": "#475569", "symbol": "arrow.uturn.backward", "driver": "hotkey", "key": "z", "modifiers": ["command"] }
+  ]
+}

@@ -250,6 +250,10 @@
               <option value="mac_volume">Mac Output Volume (0–100%)</option>
               <option value="obs_volume">OBS Studio Audio Input Volume</option>
               <option value="ha_brightness">Home Assistant Light Brightness</option>
+              <option value="elgato_brightness">Elgato Key Light Brightness (0–100%)</option>
+              <option value="elgato_temp">Elgato Key Light Color Temp (2900K–7000K)</option>
+              <option value="wled_brightness">WLED LED Strip Brightness (0–100%)</option>
+              <option value="midi_cc">CoreMIDI CC Fader (Channel:CC, e.g. 1:7)</option>
             </select>
             <div class="field-group hidden" id="sliderTargetExtraWrap">
               <label class="field-label" id="sliderTargetExtraLabel" for="sliderTargetExtraInput">Target Name</label>
@@ -759,18 +763,29 @@
       </div>
 
       <div class="ai-tabs" id="addonsModalTabs" role="tablist">
-        <button type="button" class="ai-tab active" data-tab="catalog" role="tab">Packs &amp; Addons</button>
+        <button type="button" class="ai-tab active" data-tab="catalog" role="tab">Installed Packs</button>
+        <button type="button" class="ai-tab" data-tab="online" role="tab">Online Pack Catalog</button>
         <button type="button" class="ai-tab" data-tab="obs" role="tab">OBS Studio (v5)</button>
-        <button type="button" class="ai-tab" data-tab="ha" role="tab">Home Assistant &amp; Audio</button>
+        <button type="button" class="ai-tab" data-tab="ha" role="tab">Home Asst &amp; Audio</button>
+        <button type="button" class="ai-tab" data-tab="hardware" role="tab">Lights, MIDI &amp; Focus</button>
       </div>
 
       <div class="modal-body ai-modal-body">
         <div class="ai-tab-panel" id="addonsTabCatalog">
           <div class="ai-toolbar-row">
             <button type="button" class="btn btn-primary btn-sm" id="btnImportAddonPack">+ Import .addon.json Pack</button>
-            <span class="field-hint">Drop any built-in pack onto a new auto-switching deck page in one click, or share custom declarative .addon.json packs safely.</span>
+            <span class="field-hint">Drop any pack onto a new auto-switching deck page in one click, or share custom declarative .addon.json packs safely.</span>
           </div>
           <div class="addons-grid" id="addonsCatalogGrid"></div>
+        </div>
+
+        <div class="ai-tab-panel hidden" id="addonsTabOnline">
+          <div class="ai-toolbar-row">
+            <input type="search" id="onlineCatalogSearch" class="input" placeholder="Search Final Cut, DaVinci, Logic, Ableton, Affinity, Figma, Blender..." autocomplete="off">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnRefreshOnlineCatalog">Refresh</button>
+          </div>
+          <span class="field-hint" id="onlineCatalogStatus">Hosted safely at github.com/affinity-ops/mac-deck-studio/packs — zero executable code.</span>
+          <div class="addons-grid" id="onlineCatalogGrid"></div>
         </div>
 
         <div class="ai-tab-panel hidden" id="addonsTabObs">
@@ -818,6 +833,50 @@
             <button type="button" class="btn btn-secondary btn-sm" id="btnRefreshAudioDevices">Scan Mac Audio Devices</button>
           </div>
           <pre class="ai-live-output" id="haTestOutput">Connect Home Assistant to toggle lights/switches/scenes and display live entity states.</pre>
+        </div>
+
+        <div class="ai-tab-panel hidden" id="addonsTabHardware">
+          <div class="voice-two-col">
+            <div class="field-group">
+              <label class="field-label" for="elgatoHostInput">Elgato Key Light IP (.local or LAN)</label>
+              <input type="text" id="elgatoHostInput" class="input" placeholder="e.g. 192.168.1.40" autocomplete="off">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="elgatoPortInput">Elgato Port</label>
+              <input type="number" id="elgatoPortInput" class="input" min="1" max="65535" value="9123">
+            </div>
+          </div>
+          <div class="voice-two-col">
+            <div class="field-group">
+              <label class="field-label" for="wledHostInput">WLED Strip IP / Host</label>
+              <input type="text" id="wledHostInput" class="input" placeholder="e.g. wled-desk.local or 192.168.1.41" autocomplete="off">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="hueHostInput">Philips Hue Bridge IP</label>
+              <input type="text" id="hueHostInput" class="input" placeholder="e.g. 192.168.1.42" autocomplete="off">
+            </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="hueUserInput">Philips Hue API Username (leave blank to keep saved)</label>
+            <input type="password" id="hueUserInput" class="input" placeholder="Hue Bridge local API username" autocomplete="new-password">
+          </div>
+          <div class="tile-options-row">
+            <label class="checkbox-row">
+              <input type="checkbox" id="pomoAutoCaffeineInput">
+              <span>Pomodoro: Auto-enable Caffeine during Focus</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="pomoAnnounceInput">
+              <span>Pomodoro: Chime &amp; announce on Echo Show 5</span>
+            </label>
+          </div>
+          <div class="ai-toolbar-row">
+            <button type="button" class="btn btn-primary btn-sm" id="btnSaveHardware">Save Lights &amp; Focus</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnTestElgato">Test Key Light</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnTestWled">Toggle WLED</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnTestMidi">Test CoreMIDI Port</button>
+          </div>
+          <pre class="ai-live-output" id="hardwareTestOutput">CoreMIDI virtual port: "Mac Deck Studio" — select it inside Logic Pro, Ableton Live, Lightroom MIDI2LR, or DaVinci Resolve.</pre>
         </div>
       </div>
 
@@ -877,7 +936,7 @@
           <div class="about-icon" id="aboutIcon" aria-hidden="true"></div>
           <div>
             <h3 class="about-name">Mac Deck Studio</h3>
-            <p class="about-version">Version 2.3.0 · Free &amp; Open Source (MIT)</p>
+            <p class="about-version">Version 2.4.0 · Free &amp; Open Source (MIT)</p>
           </div>
         </div>
         <p class="about-copy">

@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "final-cut-pro",
+  "name": "Final Cut Pro",
+  "version": "1.0.0",
+  "author": "Affinity Smart AI",
+  "category": "Video",
+  "description": "Blade, Select, Snapping, Skimming, Range, Markers, Detach Audio, Render All, and Export Master via macOS Menu Bar.",
+  "color": "#1E293B",
+  "accent": "#38BDF8",
+  "symbol": "film.fill",
+  "pageName": "finalcut",
+  "autoSwitchApps": ["Final Cut Pro"],
+  "actions": [
+    { "id": "play_stop", "label": "Play / Stop", "color": "#16A34A", "symbol": "playpause.fill", "driver": "hotkey", "key": "space", "modifiers": [] },
+    { "id": "blade_tool", "label": "Blade (B)", "color": "#DC2626", "symbol": "scissors", "driver": "hotkey", "key": "b", "modifiers": [] },
+    { "id": "select_tool", "label": "Select (A)", "color": "#0A84FF", "symbol": "sparkles", "driver": "hotkey", "key": "a", "modifiers": [] },
+    { "id": "blade_cut", "label": "Blade Cut", "color": "#B91C1C", "symbol": "scissors", "driver": "hotkey", "key": "b", "modifiers": ["command"] },
+    { "id": "snapping", "label": "Snapping", "color": "#334155", "symbol": "bolt.fill", "driver": "hotkey", "key": "n", "modifiers": [] },
+    { "id": "skimming", "label": "Skimming", "color": "#334155", "symbol": "waveform", "driver": "hotkey", "key": "s", "modifiers": [] },
+    { "id": "add_marker", "label": "Marker", "color": "#D97706", "symbol": "star.fill", "driver": "hotkey", "key": "m", "modifiers": [] },
+    { "id": "zoom_fit", "label": "Fit Timeline", "color": "#0284C7", "symbol": "magnifyingglass", "driver": "hotkey", "key": "z", "modifiers": ["shift"] },
+    { "id": "detach_audio", "label": "Detach Audio", "color": "#7C3AED", "symbol": "speaker.wave.3.fill", "driver": "hotkey", "key": "s", "modifiers": ["command", "shift", "control"] },
+    { "id": "render_all", "label": "Render All", "color": "#0F766E", "symbol": "bolt.fill", "driver": "hotkey", "key": "r", "modifiers": ["control", "shift"] },
+    { "id": "export_master", "label": "Export File", "color": "#16A34A", "symbol": "paperplane.fill", "driver": "menu_click", "appName": "Final Cut Pro", "menuPath": ["File", "Share", "Export File (default)..."] },
+    { "id": "undo", "label": "Undo", "color": "#475569", "symbol": "arrow.uturn.backward", "driver": "hotkey", "key": "z", "modifiers": ["command"] }
+  ]
+}

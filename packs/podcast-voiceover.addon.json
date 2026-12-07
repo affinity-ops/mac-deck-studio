@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "podcast-voiceover",
+  "name": "Podcast & Voiceover Desk",
+  "version": "1.0.0",
+  "author": "Affinity Smart AI",
+  "category": "Pro Audio",
+  "description": "Transport controls for Audition/Descript/Audacity, Add Marker, Split Clip, Caffeine Awake, and Studio Key Light toggle.",
+  "color": "#7C3AED",
+  "accent": "#C084FC",
+  "symbol": "mic.fill",
+  "pageName": "podcast",
+  "autoSwitchApps": ["Adobe Audition", "Descript", "Audacity"],
+  "actions": [
+    { "id": "play_stop", "label": "Play / Stop", "color": "#16A34A", "symbol": "playpause.fill", "driver": "hotkey", "key": "space", "modifiers": [] },
+    { "id": "record", "label": "Record", "color": "#DC2626", "symbol": "record.circle.fill", "driver": "hotkey", "key": "space", "modifiers": ["shift"] },
+    { "id": "add_marker", "label": "Marker (M)", "color": "#D97706", "symbol": "star.fill", "driver": "hotkey", "key": "m", "modifiers": [] },
+    { "id": "split_clip", "label": "Split Clip", "color": "#0A84FF", "symbol": "scissors", "driver": "hotkey", "key": "k", "modifiers": ["command"] },
+    { "id": "key_light", "label": "Key Light", "color": "#E86F00", "symbol": "lightbulb.fill", "driver": "elgato_toggle" },
+    { "id": "caffeine", "label": "Stay Awake", "color": "#0F766E", "symbol": "cup.and.saucer.fill", "driver": "caffeine_toggle" },
+    { "id": "focus_25", "label": "Rec Timer 25m", "color": "#4F46E5", "symbol": "clock.fill", "driver": "pomodoro_start", "mode": "focus", "minutes": 25 },
+    { "id": "save_proj", "label": "Save", "color": "#1E293B", "symbol": "doc.on.doc.fill", "driver": "hotkey", "key": "s", "modifiers": ["command"] },
+    { "id": "undo", "label": "Undo", "color": "#475569", "symbol": "arrow.uturn.backward", "driver": "hotkey", "key": "z", "modifiers": ["command"] }
+  ]
+}

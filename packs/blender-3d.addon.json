@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "blender-3d",
+  "name": "Blender 3D Viewport",
+  "version": "1.0.0",
+  "author": "Affinity Smart AI",
+  "category": "3D",
+  "description": "Camera View, Shading Pie, Insert Keyframe, Render Frame, Extrude, Hide/Unhide, Local View, and Frame Selected.",
+  "color": "#EA580C",
+  "accent": "#FB923C",
+  "symbol": "cube.fill",
+  "pageName": "blender",
+  "autoSwitchApps": ["Blender"],
+  "actions": [
+    { "id": "play_anim", "label": "Play Anim", "color": "#16A34A", "symbol": "playpause.fill", "driver": "hotkey", "key": "space", "modifiers": [] },
+    { "id": "edit_mode", "label": "Edit Mode", "color": "#EA580C", "symbol": "rectangle.3.group.fill", "driver": "hotkey", "key": "tab", "modifiers": [] },
+    { "id": "shading_pie", "label": "Shading", "color": "#7C3AED", "symbol": "sparkles", "driver": "hotkey", "key": "z", "modifiers": [] },
+    { "id": "insert_key", "label": "Keyframe", "color": "#D97706", "symbol": "star.fill", "driver": "hotkey", "key": "i", "modifiers": [] },
+    { "id": "render_img", "label": "Render Img", "color": "#0A84FF", "symbol": "camera.fill", "driver": "hotkey", "key": "f12", "modifiers": [] },
+    { "id": "extrude", "label": "Extrude (E)", "color": "#0F766E", "symbol": "plus.square.fill", "driver": "hotkey", "key": "e", "modifiers": [] },
+    { "id": "hide_sel", "label": "Hide (H)", "color": "#334155", "symbol": "xmark.circle.fill", "driver": "hotkey", "key": "h", "modifiers": [] },
+    { "id": "unhide_all", "label": "Unhide All", "color": "#0284C7", "symbol": "eye.fill", "driver": "hotkey", "key": "h", "modifiers": ["option"] },
+    { "id": "local_view", "label": "Local View", "color": "#4F46E5", "symbol": "magnifyingglass", "driver": "hotkey", "key": "/", "modifiers": [] },
+    { "id": "undo", "label": "Undo", "color": "#475569", "symbol": "arrow.uturn.backward", "driver": "hotkey", "key": "z", "modifiers": ["command"] }
+  ]
+}

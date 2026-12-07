@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "ai-coding-ide",
+  "name": "AI Coding IDE (Antigravity / Cursor / VS Code)",
+  "version": "1.0.0",
+  "author": "Affinity Smart AI",
+  "category": "Developer",
+  "description": "Command Palette, Quick Open, Toggle Terminal, Format Document, Find in Files, Comment Line, Sidebar & Split Editor.",
+  "color": "#0A84FF",
+  "accent": "#38BDF8",
+  "symbol": "chevron.left.forwardslash.chevron.right",
+  "pageName": "coding",
+  "autoSwitchApps": ["Antigravity", "Cursor", "Visual Studio Code", "Code", "Xcode"],
+  "actions": [
+    { "id": "cmd_palette", "label": "Cmd Palette", "color": "#0A84FF", "symbol": "magnifyingglass", "driver": "hotkey", "key": "p", "modifiers": ["command", "shift"] },
+    { "id": "quick_open", "label": "Quick Open", "color": "#2563EB", "symbol": "doc.on.doc.fill", "driver": "hotkey", "key": "p", "modifiers": ["command"] },
+    { "id": "toggle_term", "label": "Terminal", "color": "#0F766E", "symbol": "terminal.fill", "driver": "hotkey", "key": "`", "modifiers": ["control"] },
+    { "id": "find_files", "label": "Find All", "color": "#4F46E5", "symbol": "magnifyingglass", "driver": "hotkey", "key": "f", "modifiers": ["command", "shift"] },
+    { "id": "format_doc", "label": "Format", "color": "#7C3AED", "symbol": "wand.and.stars", "driver": "hotkey", "key": "f", "modifiers": ["option", "shift"] },
+    { "id": "comment_line", "label": "Comment", "color": "#334155", "symbol": "text.quote", "driver": "hotkey", "key": "/", "modifiers": ["command"] },
+    { "id": "toggle_sidebar", "label": "Sidebar", "color": "#1E293B", "symbol": "rectangle.lefthalf.filled", "driver": "hotkey", "key": "b", "modifiers": ["command"] },
+    { "id": "split_editor", "label": "Split View", "color": "#0284C7", "symbol": "rectangle.3.group.fill", "driver": "hotkey", "key": "\\", "modifiers": ["command"] },
+    { "id": "save_all", "label": "Save All", "color": "#16A34A", "symbol": "checkmark.circle.fill", "driver": "hotkey", "key": "s", "modifiers": ["command", "option"] },
+    { "id": "focus_50", "label": "Deep Work 50m", "color": "#D97706", "symbol": "clock.fill", "driver": "pomodoro_start", "mode": "focus", "minutes": 50 },
+    { "id": "undo", "label": "Undo", "color": "#475569", "symbol": "arrow.uturn.backward", "driver": "hotkey", "key": "z", "modifiers": ["command"] }
+  ]
+}

@@ -13,7 +13,15 @@ const { encodeQrMatrix } = require("./qr-svg");
 const { HA_ENTITY_RE } = require("./home-assistant-client");
 
 const WEB_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
-const ALLOWED_SLIDER_TARGETS = new Set(["mac_volume", "obs_volume", "ha_brightness"]);
+const ALLOWED_SLIDER_TARGETS = new Set([
+  "mac_volume",
+  "obs_volume",
+  "ha_brightness",
+  "elgato_brightness",
+  "elgato_temp",
+  "wled_brightness",
+  "midi_cc"
+]);
 const JSON_PATH_RE = /^[a-zA-Z0-9_.\[\]-]{1,96}$/;
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -81,6 +89,8 @@ const LIVE_WIDGETS_META = [
   { widget: "obs_status", label: "OBS Status", color: "#1E293B", symbol: "video.fill", description: "Live OBS Studio scene, recording & stream status (tap to refresh)" },
   { widget: "ha_entity", label: "Home Asst", color: "#0284C7", symbol: "lightbulb.fill", description: "Live Home Assistant entity state (tap to toggle)" },
   { widget: "caffeine_status", label: "Caffeine", color: "#D97706", symbol: "cup.and.saucer.fill", description: "Keep Mac Awake status (tap to toggle caffeinate)" },
+  { widget: "pomodoro_status", label: "Focus Timer", color: "#DC2626", symbol: "clock.fill", description: "Live Pomodoro countdown (tap to start/pause 25m focus)" },
+  { widget: "elgato_light", label: "Key Light", color: "#D97706", symbol: "lightbulb.fill", description: "Live Elgato Key Light state & brightness (tap to toggle)" },
   { widget: "external_slot", label: "Custom Live", color: "#475569", symbol: "antenna.radiowaves.left.and.right", description: "Custom live tile updated by local daemons or Smart Webhooks" }
 ];
 
@@ -550,6 +560,9 @@ function validateAction(act, validPageNames, allowMulti = true) {
       const eid = String(act.entityId || "").trim().toLowerCase();
       if (eid && !HA_ENTITY_RE.test(eid)) throw new Error("Invalid Home Assistant entityId for slider");
       out.entityId = eid;
+    } else if (target === "midi_cc") {
+      out.channel = Math.max(1, Math.min(16, Number.parseInt(act.channel, 10) || 1));
+      out.cc = Math.max(0, Math.min(127, Number.parseInt(act.cc, 10) || 1));
     }
     return out;
   }
@@ -964,7 +977,18 @@ class MacDeckBridgeServer {
     this.machineName = (os.hostname() || "Mac-Deck-Studio").split(".")[0];
     this.tileCache = new TileCache(path.join(this.dataDir, ".tile_cache"), this.renderScriptPath, this.customIconsDir);
     this.statusMonitor = new StatusMonitorService(this.dataDir);
-    this.addonManager = new AddonManager(this.dataDir);
+    this.addonManager = new AddonManager(this.dataDir, {
+      midiAddonPath: options.midiAddonPath || null,
+      bundledPacksDir: options.bundledPacksDir || null,
+      onPomodoroTick: () => {
+        this._tickLiveWidgets(true).catch(() => {});
+      },
+      onPomodoroAnnounce: (msg) => {
+        if (this.onEchoChime) this.onEchoChime();
+        if (this.onVoiceSpeak) Promise.resolve(this.onVoiceSpeak(msg, true)).catch(() => {});
+        this.broadcastToast(msg);
+      }
+    });
     this.webClientDir = path.join(__dirname, "web-client");
     this.webSessions = new Map();
     this.pairingPin = this._generatePairingPin();
@@ -1720,6 +1744,33 @@ class MacDeckBridgeServer {
         color: active ? "#D97706" : "#334155",
         bigText: active ? "AWAKE" : "OFF",
         subText: active ? "Sleep blocked" : "Tap to keep awake"
+      };
+    }
+    if (widget === "pomodoro_status") {
+      const p = this.addonManager.pomodoro.getState();
+      if (p.mode === "idle") {
+        return {
+          label: btn.label || "Focus",
+          color: "#334155",
+          bigText: "25:00",
+          subText: p.completedSessions > 0 ? `${p.completedSessions} done · Tap` : "Tap to focus"
+        };
+      }
+      const isFocus = p.mode === "focus";
+      return {
+        label: p.running ? (isFocus ? "FOCUS" : "BREAK") : "PAUSED",
+        color: !p.running ? "#D97706" : (isFocus ? "#DC2626" : "#16A34A"),
+        bigText: p.formatted,
+        subText: p.running ? "Tap to pause" : "Tap to resume"
+      };
+    }
+    if (widget === "elgato_light") {
+      const st = this.addonManager.lights.elgatoState;
+      return {
+        label: btn.label || "Key Light",
+        color: st.on ? "#D97706" : "#334155",
+        bigText: st.on ? `${st.brightness}%` : "OFF",
+        subText: st.online ? "Elgato LAN" : "Tap to toggle"
       };
     }
     if (
@@ -2704,6 +2755,16 @@ class MacDeckBridgeServer {
       await this._tickLiveWidgets(true);
       return { ok: !res.warning, label: res.label || "Caffeine toggled" };
     }
+    if (widget === "pomodoro_status") {
+      const res = this.addonManager.pomodoro.togglePause();
+      await this._tickLiveWidgets(true);
+      return { ok: true, label: res.label || "Pomodoro toggled" };
+    }
+    if (widget === "elgato_light") {
+      const res = await this.addonManager.lights.toggleElgato();
+      await this._tickLiveWidgets(true);
+      return { ok: res.ok, label: res.ok ? res.label : (res.error || "Elgato offline") };
+    }
     if (widget === "external_slot") {
       await this._tickLiveWidgets(true);
       return { ok: true, label: "Refreshed Custom Tile" };
@@ -2936,6 +2997,40 @@ class MacDeckBridgeServer {
       this.lastEvent = res.ok ? `${eid} -> ${clamped}%` : (res.error || "HA dimmer failed");
       this.onChange();
       return { ok: res.ok, warning: res.error };
+    }
+
+    if (action.target === "elgato_brightness") {
+      const res = await this.addonManager.lights.setElgato({ on: clamped > 0, brightness: clamped });
+      this.lastEvent = res.ok ? res.label : (res.error || "Elgato slider failed");
+      this.onChange();
+      this._tickLiveWidgets(true).catch(() => {});
+      return { ok: res.ok, warning: res.error };
+    }
+
+    if (action.target === "elgato_temp") {
+      const kelvin = Math.round(2900 + (clamped / 100) * (7000 - 2900));
+      const res = await this.addonManager.lights.setElgato({ on: true, kelvin });
+      this.lastEvent = res.ok ? `Key Light ${kelvin}K` : (res.error || "Elgato temp failed");
+      this.onChange();
+      return { ok: res.ok, warning: res.error };
+    }
+
+    if (action.target === "wled_brightness") {
+      const res = await this.addonManager.lights.setWled({ on: clamped > 0, brightnessPct: clamped });
+      this.lastEvent = res.ok ? `WLED ${clamped}%` : (res.error || "WLED slider failed");
+      this.onChange();
+      return { ok: res.ok, warning: res.error };
+    }
+
+    if (action.target === "midi_cc") {
+      const res = this.addonManager.midi.sendCCPercent({
+        channel: action.channel || 1,
+        cc: action.cc ?? 1,
+        percent: clamped
+      });
+      this.lastEvent = res.ok ? res.label : (res.warning || "CoreMIDI failed");
+      this.onChange();
+      return { ok: res.ok, warning: res.warning };
     }
 
     return { ok: false, warning: "Unsupported slider target" };

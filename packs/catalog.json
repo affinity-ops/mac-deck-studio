@@ -1,0 +1,138 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-07",
+  "packs": [
+    {
+      "id": "final-cut-pro",
+      "file": "final-cut-pro.addon.json",
+      "name": "Final Cut Pro",
+      "category": "Video",
+      "author": "Affinity Smart AI",
+      "color": "#1E293B",
+      "description": "Blade, Select, Snapping, Skimming, Range, Markers, Detach Audio, Render All, and Export Master via macOS Menu Bar.",
+      "autoSwitchApps": ["Final Cut Pro"],
+      "actionCount": 12
+    },
+    {
+      "id": "davinci-resolve",
+      "file": "davinci-resolve.addon.json",
+      "name": "DaVinci Resolve",
+      "category": "Video",
+      "author": "Affinity Smart AI",
+      "color": "#0F172A",
+      "description": "Instant Cut/Edit/Fusion/Color/Fairlight/Deliver page switching, Blade, Grab Still, Bypass Color Grades, and Loop.",
+      "autoSwitchApps": ["DaVinci Resolve"],
+      "actionCount": 12
+    },
+    {
+      "id": "affinity-suite",
+      "file": "affinity-suite.addon.json",
+      "name": "Affinity Photo & Designer",
+      "category": "Creative",
+      "author": "Affinity Smart AI",
+      "color": "#4C1D95",
+      "description": "Fast editing deck for Affinity Photo, Designer & Publisher: Merge Visible, Rasterize, Pen, Node, Zoom Fit & Export.",
+      "autoSwitchApps": ["Affinity Photo 2", "Affinity Designer 2", "Affinity Publisher 2"],
+      "actionCount": 11
+    },
+    {
+      "id": "figma-pro",
+      "file": "figma-pro.addon.json",
+      "name": "Figma Design Pro",
+      "category": "Design",
+      "author": "Affinity Smart AI",
+      "color": "#1E1E1E",
+      "description": "Frame, Auto Layout, Create Component, Detach Instance, Group, Outline Mode, Zoom Fit, and Menu Export.",
+      "autoSwitchApps": ["Figma"],
+      "actionCount": 9
+    },
+    {
+      "id": "blender-3d",
+      "file": "blender-3d.addon.json",
+      "name": "Blender 3D Viewport",
+      "category": "3D",
+      "author": "Affinity Smart AI",
+      "color": "#EA580C",
+      "description": "Camera View, Shading Pie, Insert Keyframe, Render Frame, Extrude, Hide/Unhide, Local View, and Frame Selected.",
+      "autoSwitchApps": ["Blender"],
+      "actionCount": 10
+    },
+    {
+      "id": "logic-pro",
+      "file": "logic-pro.addon.json",
+      "name": "Logic Pro Studio",
+      "category": "Pro Audio",
+      "author": "Affinity Smart AI",
+      "color": "#0F766E",
+      "description": "Record, Cycle, Metronome, Low Latency Mode, Split at Playhead, Mixer, Smart Controls, and Bounce Project via Menu Bar.",
+      "autoSwitchApps": ["Logic Pro"],
+      "actionCount": 11
+    },
+    {
+      "id": "ableton-live",
+      "file": "ableton-live.addon.json",
+      "name": "Ableton Live (Hotkey + OSC)",
+      "category": "Pro Audio",
+      "author": "Affinity Smart AI",
+      "color": "#334155",
+      "description": "Session/Arrangement switch, Record, Quantize, Loop, Consolidate, plus native AbletonOSC Play/Stop/Metronome triggers.",
+      "autoSwitchApps": ["Ableton Live", "Live"],
+      "actionCount": 10
+    },
+    {
+      "id": "podcast-voiceover",
+      "file": "podcast-voiceover.addon.json",
+      "name": "Podcast & Voiceover Desk",
+      "category": "Pro Audio",
+      "author": "Affinity Smart AI",
+      "color": "#7C3AED",
+      "description": "Transport controls for Audition/Descript/Audacity, Add Marker, Split Clip, Caffeine Awake, and Studio Key Light toggle.",
+      "autoSwitchApps": ["Adobe Audition", "Descript", "Audacity"],
+      "actionCount": 9
+    },
+    {
+      "id": "ai-coding-ide",
+      "file": "ai-coding-ide.addon.json",
+      "name": "AI Coding IDE (Antigravity / Cursor / VS Code)",
+      "category": "Developer",
+      "author": "Affinity Smart AI",
+      "color": "#0A84FF",
+      "description": "Command Palette, Quick Open, Toggle Terminal, Format Document, Find in Files, Comment Line, Sidebar & Split Editor.",
+      "autoSwitchApps": ["Antigravity", "Cursor", "Visual Studio Code", "Code", "Xcode"],
+      "actionCount": 11
+    },
+    {
+      "id": "browser-power",
+      "file": "browser-power.addon.json",
+      "name": "Browser Power Pack (Arc / Safari / Chrome)",
+      "category": "Productivity",
+      "author": "Affinity Smart AI",
+      "color": "#2563EB",
+      "description": "New Tab, Reopen Closed Tab, Close Tab, Private/Incognito, DevTools, Hard Reload, Zoom Reset, Find, and Back/Forward.",
+      "autoSwitchApps": ["Google Chrome", "Safari", "Arc", "Brave Browser"],
+      "actionCount": 10
+    },
+    {
+      "id": "obsidian-notion",
+      "file": "obsidian-notion.addon.json",
+      "name": "Obsidian & Notion Knowledge Desk",
+      "category": "Productivity",
+      "author": "Affinity Smart AI",
+      "color": "#4F46E5",
+      "description": "Quick Switcher, Command Palette, New Note, Toggle Sidebar, Search Vault, Graph View, Focus Mode, and Export PDF.",
+      "autoSwitchApps": ["Obsidian", "Notion"],
+      "actionCount": 9
+    },
+    {
+      "id": "studio-lighting-presets",
+      "file": "studio-lighting-presets.addon.json",
+      "name": "Studio Lighting Presets (Elgato / WLED / Hue)",
+      "category": "Studio Hardware",
+      "author": "Affinity Smart AI",
+      "color": "#D97706",
+      "description": "One-tap Elgato Key Light On-Air, Warm Desk, Daylight, Lights Off, WLED Presets 1 & 2, and Philips Hue Light 1 toggle.",
+      "autoSwitchApps": [],
+      "actionCount": 8
+    }
+  ]
+}

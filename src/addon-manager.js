@@ -6,6 +6,10 @@ const { ObsWebSocketClient } = require("./obs-client");
 const { HomeAssistantClient, validateHaBaseUrl } = require("./home-assistant-client");
 const { sendOscMessage, parseOscArgString } = require("./osc-sender");
 const { clickAppMenu, runWindowAction, listAudioDevices, setAudioDevice, CaffeineController } = require("./mac-tricks");
+const { StudioLightsClient, isPrivateLanHost } = require("./studio-lights-client");
+const { CoreMidiController } = require("./midi-sender");
+const { PomodoroEngine } = require("./pomodoro-engine");
+const { PackCatalogService } = require("./pack-catalog");
 
 const ADDON_ID_RE = /^[a-z0-9][a-z0-9_-]{1,39}$/;
 const ACTION_ID_RE = /^[a-z0-9][a-z0-9_-]{1,47}$/;
@@ -257,6 +261,72 @@ const BUILTIN_ADDONS = [
         ]
       }
     ]
+  },
+  {
+    id: "studio-lights",
+    name: "Studio Lighting (Elgato / WLED / Hue)",
+    version: "1.0.0",
+    author: "Affinity Smart AI",
+    category: "Studio Hardware",
+    color: "#D97706",
+    accent: "#FBBF24",
+    symbol: "lightbulb.fill",
+    builtIn: true,
+    configurable: true,
+    description: "Direct LAN control for Elgato Key Light, WLED LED strips, and Philips Hue bridges — zero Home Assistant required.",
+    autoSwitchApps: [],
+    pageName: "lights",
+    actions: [
+      { id: "elgato_toggle", label: "Key Light", color: "#D97706", symbol: "lightbulb.fill", driver: "elgato_toggle" },
+      { id: "elgato_onair", label: "On Air 85%", color: "#0A84FF", symbol: "video.fill", driver: "elgato_set", on: true, brightness: 85, kelvin: 5200 },
+      { id: "elgato_warm", label: "Warm 3200K", color: "#E86F00", symbol: "sun.max.fill", driver: "elgato_set", on: true, brightness: 45, kelvin: 3200 },
+      { id: "elgato_off", label: "Key Off", color: "#334155", symbol: "moon.fill", driver: "elgato_set", on: false },
+      { id: "wled_toggle", label: "WLED Strip", color: "#7C3AED", symbol: "sparkles", driver: "wled_toggle" },
+      { id: "wled_preset", label: "WLED Preset", color: "#4F46E5", symbol: "bolt.fill", driver: "wled_set", paramFields: [{ key: "preset", label: "Preset # (1-250)", placeholder: "1" }] },
+      { id: "wled_color", label: "WLED Color", color: "#0F766E", symbol: "paintbrush.fill", driver: "wled_set", paramFields: [{ key: "hexColor", label: "Hex Color", placeholder: "#0A84FF" }] },
+      { id: "hue_toggle", label: "Hue Light", color: "#0284C7", symbol: "lightbulb.fill", driver: "hue_light", paramFields: [{ key: "lightId", label: "Hue Light ID", placeholder: "1" }] }
+    ]
+  },
+  {
+    id: "core-midi",
+    name: "CoreMIDI Virtual Controller",
+    version: "1.0.0",
+    author: "Affinity Smart AI",
+    category: "Pro Audio",
+    color: "#5B4CE2",
+    accent: "#A78BFA",
+    symbol: "pianokeys",
+    builtIn: true,
+    description: "Native macOS CoreMIDI virtual port ('Mac Deck Studio') sending MIDI CC, Notes & Program Changes to Logic Pro, Ableton, Lightroom MIDI2LR, and DaVinci.",
+    autoSwitchApps: ["Logic Pro", "Ableton Live", "Adobe Lightroom Classic"],
+    pageName: "midi",
+    actions: [
+      { id: "send_cc", label: "MIDI CC", color: "#5B4CE2", symbol: "slider.horizontal.3", driver: "midi_cc", paramFields: [{ key: "channel", label: "Channel (1-16)", placeholder: "1" }, { key: "cc", label: "CC # (0-127)", placeholder: "1" }, { key: "value", label: "Value (0-127)", placeholder: "127" }] },
+      { id: "send_note", label: "MIDI Note", color: "#7C3AED", symbol: "music.note", driver: "midi_note", paramFields: [{ key: "channel", label: "Channel (1-16)", placeholder: "1" }, { key: "note", label: "Note # (0-127)", placeholder: "60" }, { key: "velocity", label: "Velocity (1-127)", placeholder: "100" }] },
+      { id: "send_program", label: "MIDI Program", color: "#0F766E", symbol: "sparkles", driver: "midi_program", paramFields: [{ key: "channel", label: "Channel (1-16)", placeholder: "1" }, { key: "program", label: "Program (0-127)", placeholder: "0" }] }
+    ]
+  },
+  {
+    id: "pomodoro-focus",
+    name: "Pomodoro & Desk Focus",
+    version: "1.0.0",
+    author: "Affinity Smart AI",
+    category: "Productivity",
+    color: "#DC2626",
+    accent: "#F87171",
+    symbol: "clock.fill",
+    builtIn: true,
+    configurable: true,
+    description: "25m Focus, 50m Deep Work & 5m Break timers with live countdown tile, auto-Caffeine, and spoken Echo Show 5 chimes.",
+    autoSwitchApps: [],
+    pageName: "focus",
+    actions: [
+      { id: "focus_25", label: "Focus 25m", color: "#DC2626", symbol: "flame.fill", driver: "pomodoro_start", mode: "focus", minutes: 25 },
+      { id: "focus_50", label: "Deep 50m", color: "#B91C1C", symbol: "bolt.fill", driver: "pomodoro_start", mode: "focus", minutes: 50 },
+      { id: "break_5", label: "Break 5m", color: "#16A34A", symbol: "cup.and.saucer.fill", driver: "pomodoro_start", mode: "break", minutes: 5 },
+      { id: "pause_resume", label: "Pause / Go", color: "#D97706", symbol: "playpause.fill", driver: "pomodoro_toggle" },
+      { id: "reset_pomo", label: "Reset Timer", color: "#334155", symbol: "arrow.uturn.backward", driver: "pomodoro_reset" }
+    ]
   }
 ];
 
@@ -270,7 +340,14 @@ function sanitizeUserAddonAction(raw) {
   const driver = String(raw.driver || "").trim();
 
   // Strictly allow only safe declarative drivers in community .addon.json files (zero shell execution!)
-  const allowedDrivers = new Set(["hotkey", "menu_click", "open_url", "osc_send", "window_snap", "obs_set_scene", "obs_toggle_record", "obs_toggle_stream", "obs_toggle_mute", "obs_save_replay", "ha_service"]);
+  const allowedDrivers = new Set([
+    "hotkey", "menu_click", "open_url", "osc_send", "window_snap",
+    "obs_set_scene", "obs_toggle_record", "obs_toggle_stream", "obs_toggle_mute", "obs_save_replay",
+    "ha_service", "caffeine_toggle", "audio_device",
+    "elgato_toggle", "elgato_set", "wled_toggle", "wled_set", "hue_light",
+    "midi_cc", "midi_note", "midi_program",
+    "pomodoro_start", "pomodoro_toggle", "pomodoro_reset"
+  ]);
   if (!allowedDrivers.has(driver)) {
     throw new Error("Unsupported or disallowed addon driver: " + driver);
   }
@@ -307,6 +384,33 @@ function sanitizeUserAddonAction(raw) {
     clean.sceneName = String(raw.sceneName || "").trim().slice(0, 96);
   } else if (driver === "obs_toggle_mute") {
     clean.inputName = String(raw.inputName || "").trim().slice(0, 96);
+  } else if (driver === "elgato_set") {
+    if (typeof raw.on === "boolean") clean.on = raw.on;
+    if (raw.brightness !== undefined) clean.brightness = Math.max(0, Math.min(100, Number(raw.brightness) || 50));
+    if (raw.kelvin !== undefined) clean.kelvin = Math.max(2900, Math.min(7000, Number(raw.kelvin) || 4500));
+  } else if (driver === "wled_set") {
+    if (typeof raw.on === "boolean") clean.on = raw.on;
+    if (raw.preset !== undefined) clean.preset = Number.parseInt(raw.preset, 10) || 1;
+    if (typeof raw.hexColor === "string") clean.hexColor = raw.hexColor.trim().slice(0, 10);
+  } else if (driver === "hue_light") {
+    clean.lightId = Number.parseInt(raw.lightId, 10) || 1;
+    if (typeof raw.on === "boolean") clean.on = raw.on;
+  } else if (driver === "midi_cc") {
+    clean.channel = Number.parseInt(raw.channel, 10) || 1;
+    clean.cc = Number.parseInt(raw.cc, 10) || 1;
+    clean.value = Number.parseInt(raw.value, 10) || 64;
+  } else if (driver === "midi_note") {
+    clean.channel = Number.parseInt(raw.channel, 10) || 1;
+    clean.note = Number.parseInt(raw.note, 10) || 60;
+    clean.velocity = Number.parseInt(raw.velocity, 10) || 100;
+  } else if (driver === "midi_program") {
+    clean.channel = Number.parseInt(raw.channel, 10) || 1;
+    clean.program = Number.parseInt(raw.program, 10) || 0;
+  } else if (driver === "pomodoro_start") {
+    clean.mode = raw.mode === "break" ? "break" : "focus";
+    clean.minutes = Math.max(1, Math.min(120, Number.parseInt(raw.minutes, 10) || 25));
+  } else if (driver === "audio_device") {
+    clean.deviceName = String(raw.deviceName || "").replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 96);
   }
 
   return clean;
@@ -365,7 +469,7 @@ function validateUserAddonManifest(raw) {
 }
 
 class AddonManager {
-  constructor(dataDir) {
+  constructor(dataDir, options = {}) {
     this.dataDir = dataDir;
     this.addonsDir = path.join(dataDir, "addons");
     this.settingsPath = path.join(dataDir, "addon_settings.json");
@@ -374,6 +478,17 @@ class AddonManager {
     this.obs = new ObsWebSocketClient();
     this.ha = new HomeAssistantClient();
     this.caffeine = new CaffeineController();
+    this.lights = new StudioLightsClient();
+    this.midi = new CoreMidiController(options.midiAddonPath || null);
+    this.catalog = new PackCatalogService(options.bundledPacksDir || null);
+    this.pomodoro = new PomodoroEngine({
+      onStateChange: options.onPomodoroTick || (() => {}),
+      onAnnounce: options.onPomodoroAnnounce || (() => {}),
+      onCaffeine: (wantOn) => {
+        if (wantOn && !this.caffeine.isActive()) this.caffeine.toggle();
+        else if (!wantOn && this.caffeine.isActive()) this.caffeine.stop();
+      }
+    });
     this.userAddons = new Map();
     this.settings = this._loadSettings();
     this._applySettings();
@@ -383,7 +498,9 @@ class AddonManager {
   _loadSettings() {
     const defaults = {
       obs: { enabled: false, host: "127.0.0.1", port: 4455, password: "" },
-      homeAssistant: { enabled: false, baseUrl: "", token: "" }
+      homeAssistant: { enabled: false, baseUrl: "", token: "" },
+      lights: { elgatoHost: "", elgatoPort: 9123, wledHost: "", hueHost: "", hueUser: "" },
+      pomodoro: { autoCaffeine: true, announceOnEcho: true }
     };
     if (!fs.existsSync(this.settingsPath)) return defaults;
     try {
@@ -399,6 +516,17 @@ class AddonManager {
           enabled: Boolean(raw.homeAssistant && raw.homeAssistant.enabled),
           baseUrl: String((raw.homeAssistant && raw.homeAssistant.baseUrl) || "").trim().slice(0, 256),
           token: String((raw.homeAssistant && raw.homeAssistant.token) || "").trim().slice(0, 512)
+        },
+        lights: {
+          elgatoHost: String((raw.lights && raw.lights.elgatoHost) || "").trim().slice(0, 128),
+          elgatoPort: Number.parseInt(raw.lights && raw.lights.elgatoPort, 10) || 9123,
+          wledHost: String((raw.lights && raw.lights.wledHost) || "").trim().slice(0, 128),
+          hueHost: String((raw.lights && raw.lights.hueHost) || "").trim().slice(0, 128),
+          hueUser: String((raw.lights && raw.lights.hueUser) || "").trim().slice(0, 128)
+        },
+        pomodoro: {
+          autoCaffeine: raw.pomodoro ? raw.pomodoro.autoCaffeine !== false : true,
+          announceOnEcho: raw.pomodoro ? raw.pomodoro.announceOnEcho !== false : true
         }
       };
     } catch (_e) {
@@ -409,6 +537,8 @@ class AddonManager {
   _applySettings() {
     this.obs.configure(this.settings.obs);
     this.ha.configure(this.settings.homeAssistant);
+    this.lights.configure(this.settings.lights);
+    this.pomodoro.configure(this.settings.pomodoro);
   }
 
   getSettings(maskSecrets = true) {
@@ -425,7 +555,17 @@ class AddonManager {
         baseUrl: this.settings.homeAssistant.baseUrl,
         hasToken: Boolean(this.settings.homeAssistant.token),
         token: maskSecrets ? "" : this.settings.homeAssistant.token
-      }
+      },
+      lights: {
+        elgatoHost: this.settings.lights.elgatoHost,
+        elgatoPort: this.settings.lights.elgatoPort,
+        wledHost: this.settings.lights.wledHost,
+        hueHost: this.settings.lights.hueHost,
+        hasHueUser: Boolean(this.settings.lights.hueUser),
+        hueUser: maskSecrets ? "" : this.settings.lights.hueUser
+      },
+      pomodoro: { ...this.settings.pomodoro },
+      midi: this.midi.getStatus()
     };
   }
 
@@ -458,6 +598,35 @@ class AddonManager {
         next.token = "";
       }
       this.settings.homeAssistant = next;
+    }
+    if (patch.lights && typeof patch.lights === "object") {
+      const next = { ...this.settings.lights };
+      if (typeof patch.lights.elgatoHost === "string") {
+        const h = patch.lights.elgatoHost.trim();
+        next.elgatoHost = h && isPrivateLanHost(h) ? h : "";
+      }
+      if (patch.lights.elgatoPort !== undefined) {
+        const p = Number.parseInt(patch.lights.elgatoPort, 10);
+        if (p >= 1 && p <= 65535) next.elgatoPort = p;
+      }
+      if (typeof patch.lights.wledHost === "string") {
+        const h = patch.lights.wledHost.trim();
+        next.wledHost = h && isPrivateLanHost(h) ? h : "";
+      }
+      if (typeof patch.lights.hueHost === "string") {
+        const h = patch.lights.hueHost.trim();
+        next.hueHost = h && isPrivateLanHost(h) ? h : "";
+      }
+      if (typeof patch.lights.hueUser === "string" && patch.lights.hueUser.trim().length > 0) {
+        next.hueUser = patch.lights.hueUser.trim().slice(0, 128);
+      }
+      this.settings.lights = next;
+    }
+    if (patch.pomodoro && typeof patch.pomodoro === "object") {
+      const next = { ...this.settings.pomodoro };
+      if (typeof patch.pomodoro.autoCaffeine === "boolean") next.autoCaffeine = patch.pomodoro.autoCaffeine;
+      if (typeof patch.pomodoro.announceOnEcho === "boolean") next.announceOnEcho = patch.pomodoro.announceOnEcho;
+      this.settings.pomodoro = next;
     }
     fs.writeFileSync(this.settingsPath, JSON.stringify(this.settings, null, 2) + "\n", { mode: 0o600 });
     this._applySettings();
@@ -567,26 +736,31 @@ class AddonManager {
     const buttons = [];
     let idx = 0;
 
-    // For OBS or Mac Tricks, inject a live status tile first if room allows
+    // Inject live tiles first for OBS, Mac Tricks, Pomodoro, or Studio Lights
     if (addon.id === "obs-studio" && idx < usableSlots) {
       buttons.push({
-        row: 0,
-        col: 0,
-        label: "OBS Status",
-        color: "#1E293B",
-        symbol: "video.fill",
+        row: 0, col: 0, label: "OBS Status", color: "#1E293B", symbol: "video.fill",
         colSpan: cols >= 4 ? 2 : 1,
         action: { type: "live", widget: "obs_status" }
       });
       idx += cols >= 4 ? 2 : 1;
     } else if (addon.id === "mac-pro-tricks" && idx < usableSlots) {
       buttons.push({
-        row: 0,
-        col: 0,
-        label: "Caffeine",
-        color: "#D97706",
-        symbol: "cup.and.saucer.fill",
+        row: 0, col: 0, label: "Caffeine", color: "#D97706", symbol: "cup.and.saucer.fill",
         action: { type: "live", widget: "caffeine_status" }
+      });
+      idx += 1;
+    } else if (addon.id === "pomodoro-focus" && idx < usableSlots) {
+      buttons.push({
+        row: 0, col: 0, label: "Focus Timer", color: "#DC2626", symbol: "clock.fill",
+        colSpan: cols >= 4 ? 2 : 1,
+        action: { type: "live", widget: "pomodoro_status" }
+      });
+      idx += cols >= 4 ? 2 : 1;
+    } else if (addon.id === "studio-lights" && idx < usableSlots) {
+      buttons.push({
+        row: 0, col: 0, label: "Key Light", color: "#D97706", symbol: "lightbulb.fill",
+        action: { type: "live", widget: "elgato_light" }
       });
       idx += 1;
     }
@@ -707,9 +881,87 @@ class AddonManager {
         const args = parseOscArgString(params.argsText !== undefined ? params.argsText : (def.argsText || ""));
         return sendOscMessage({ host, port, address, args });
       }
+      case "elgato_toggle":
+        return this.lights.toggleElgato(params.host || "");
+      case "elgato_set":
+        return this.lights.setElgato({
+          on: params.on !== undefined ? params.on : def.on,
+          brightness: params.brightness !== undefined ? params.brightness : def.brightness,
+          kelvin: params.kelvin !== undefined ? params.kelvin : def.kelvin,
+          host: params.host || ""
+        });
+      case "wled_toggle":
+        return this.lights.toggleWled(params.host || "");
+      case "wled_set":
+        return this.lights.setWled({
+          on: params.on !== undefined ? params.on : def.on,
+          preset: params.preset !== undefined ? params.preset : def.preset,
+          hexColor: params.hexColor !== undefined ? params.hexColor : def.hexColor,
+          host: params.host || ""
+        });
+      case "hue_light":
+        return this.lights.setHueLight({
+          lightId: params.lightId !== undefined ? params.lightId : (def.lightId || 1),
+          on: params.on !== undefined ? params.on : def.on
+        });
+      case "midi_cc":
+        return this.midi.sendCC({
+          channel: params.channel ?? def.channel ?? 1,
+          cc: params.cc ?? def.cc ?? 1,
+          value: params.value ?? def.value ?? 64
+        });
+      case "midi_note":
+        return this.midi.sendNotePulse({
+          channel: params.channel ?? def.channel ?? 1,
+          note: params.note ?? def.note ?? 60,
+          velocity: params.velocity ?? def.velocity ?? 100
+        });
+      case "midi_program":
+        return this.midi.sendProgram({
+          channel: params.channel ?? def.channel ?? 1,
+          program: params.program ?? def.program ?? 0
+        });
+      case "pomodoro_start":
+        return this.pomodoro.start(params.mode || def.mode || "focus", params.minutes || def.minutes || 25);
+      case "pomodoro_toggle":
+        return this.pomodoro.togglePause();
+      case "pomodoro_reset":
+        return this.pomodoro.reset();
       default:
         return { ok: false, warning: `Unsupported addon driver: ${def.driver}` };
     }
+  }
+
+  async fetchOnlineCatalog(forceRefresh = false) {
+    const catalog = await this.catalog.fetchCatalog({ forceRefresh });
+    const installedIds = new Set(this.listAddons().map((a) => a.id));
+    return {
+      ...catalog,
+      packs: (catalog.packs || []).map((p) => ({
+        ...p,
+        installed: installedIds.has(p.id)
+      }))
+    };
+  }
+
+  async installOnlinePack(packFile) {
+    const raw = await this.catalog.fetchPackManifest(packFile);
+    return this.importUserAddon(raw);
+  }
+
+  async testElgato() {
+    return this.lights.getElgatoState();
+  }
+
+  async testWled() {
+    return this.lights.toggleWled();
+  }
+
+  testMidi() {
+    const st = this.midi.getStatus();
+    if (!st.available) return { ok: false, error: "CoreMIDI virtual port unavailable", status: st };
+    const sent = this.midi.sendNotePulse({ channel: 1, note: 60, velocity: 100 });
+    return { ok: sent.ok, label: sent.label, status: st };
   }
 
   async testObs() {
@@ -730,6 +982,7 @@ class AddonManager {
   stop() {
     this.obs.disconnect();
     this.caffeine.stop();
+    this.pomodoro.stop();
   }
 }
 

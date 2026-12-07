@@ -75,8 +75,26 @@
     addonsBackdrop: document.getElementById("addonsBackdrop"),
     addonsModalTabs: document.getElementById("addonsModalTabs"),
     addonsTabCatalog: document.getElementById("addonsTabCatalog"),
+    addonsTabOnline: document.getElementById("addonsTabOnline"),
     addonsTabObs: document.getElementById("addonsTabObs"),
     addonsTabHa: document.getElementById("addonsTabHa"),
+    addonsTabHardware: document.getElementById("addonsTabHardware"),
+    onlineCatalogSearch: document.getElementById("onlineCatalogSearch"),
+    btnRefreshOnlineCatalog: document.getElementById("btnRefreshOnlineCatalog"),
+    onlineCatalogStatus: document.getElementById("onlineCatalogStatus"),
+    onlineCatalogGrid: document.getElementById("onlineCatalogGrid"),
+    elgatoHostInput: document.getElementById("elgatoHostInput"),
+    elgatoPortInput: document.getElementById("elgatoPortInput"),
+    wledHostInput: document.getElementById("wledHostInput"),
+    hueHostInput: document.getElementById("hueHostInput"),
+    hueUserInput: document.getElementById("hueUserInput"),
+    pomoAutoCaffeineInput: document.getElementById("pomoAutoCaffeineInput"),
+    pomoAnnounceInput: document.getElementById("pomoAnnounceInput"),
+    btnSaveHardware: document.getElementById("btnSaveHardware"),
+    btnTestElgato: document.getElementById("btnTestElgato"),
+    btnTestWled: document.getElementById("btnTestWled"),
+    btnTestMidi: document.getElementById("btnTestMidi"),
+    hardwareTestOutput: document.getElementById("hardwareTestOutput"),
     btnCloseAddons: document.getElementById("btnCloseAddons"),
     btnDismissAddons: document.getElementById("btnDismissAddons"),
     btnImportAddonPack: document.getElementById("btnImportAddonPack"),
@@ -1690,6 +1708,13 @@
       els.sliderTargetExtraLabel.textContent = "Home Assistant Light Entity ID";
       els.sliderTargetExtraInput.placeholder = "light.desk_lamp";
       els.sliderTargetExtraInput.value = (btn && btn.action && btn.action.entityId) || "";
+    } else if (target === "midi_cc") {
+      els.sliderTargetExtraWrap.classList.remove("hidden");
+      els.sliderTargetExtraLabel.textContent = "CoreMIDI Channel:CC (e.g. 1:7)";
+      els.sliderTargetExtraInput.placeholder = "1:7";
+      const ch = (btn && btn.action && btn.action.channel) || 1;
+      const cc = (btn && btn.action && btn.action.cc !== undefined) ? btn.action.cc : 1;
+      els.sliderTargetExtraInput.value = ch + ":" + cc;
     } else {
       els.sliderTargetExtraWrap.classList.add("hidden");
     }
@@ -3394,6 +3419,125 @@
     }
   }
 
+  let onlineCatalogData = { source: "", packs: [] };
+
+  function renderOnlineCatalog() {
+    if (!els.onlineCatalogGrid) return;
+    els.onlineCatalogGrid.replaceChildren();
+    const q = (els.onlineCatalogSearch ? els.onlineCatalogSearch.value : "").trim().toLowerCase();
+    const packs = (onlineCatalogData.packs || []).filter((p) => {
+      if (!q) return true;
+      return (
+        String(p.name || "").toLowerCase().includes(q) ||
+        String(p.category || "").toLowerCase().includes(q) ||
+        String(p.description || "").toLowerCase().includes(q)
+      );
+    });
+    if (els.onlineCatalogStatus) {
+      const srcLabel = onlineCatalogData.source === "github"
+        ? "Live GitHub Pack Catalog (" + (onlineCatalogData.packs || []).length + " hosted packs)"
+        : "Bundled Offline Pack Catalog (" + (onlineCatalogData.packs || []).length + " packs)";
+      els.onlineCatalogStatus.textContent = srcLabel + " — verified declarative .addon.json, zero executable code.";
+    }
+    if (packs.length === 0) {
+      els.onlineCatalogGrid.textContent = "No matching packs found.";
+      return;
+    }
+    const installedIds = new Set((state.addons || []).map((a) => a.id));
+    for (const pack of packs) {
+      const card = document.createElement("div");
+      card.className = "addon-card";
+
+      const head = document.createElement("div");
+      head.className = "addon-card-head";
+      const title = document.createElement("span");
+      title.className = "addon-card-title";
+      title.textContent = pack.name;
+      const pill = document.createElement("span");
+      pill.className = "addon-cat-pill";
+      pill.textContent = installedIds.has(pack.id) ? "Installed ✓" : (pack.category || "Pack");
+      head.appendChild(title);
+      head.appendChild(pill);
+
+      const desc = document.createElement("div");
+      desc.className = "addon-card-desc";
+      desc.textContent = pack.description || "";
+
+      const meta = document.createElement("div");
+      meta.className = "addon-card-meta";
+      const auto = Array.isArray(pack.autoSwitchApps) && pack.autoSwitchApps.length ? " · Auto: " + pack.autoSwitchApps[0] : "";
+      meta.textContent = (pack.actionCount || 8) + " actions · by " + (pack.author || "ASAI") + auto;
+
+      const actionsRow = document.createElement("div");
+      actionsRow.className = "addon-card-actions";
+
+      const btnInstPage = document.createElement("button");
+      btnInstPage.type = "button";
+      btnInstPage.className = "btn btn-primary btn-sm";
+      btnInstPage.textContent = "+ Install & Add Page";
+      btnInstPage.addEventListener("click", async () => {
+        btnInstPage.disabled = true;
+        try {
+          const res = await api.installOnlinePack(pack.file, true);
+          state.addons = res.addons || state.addons;
+          if (res.pageResult && res.pageResult.config) {
+            state.config = res.pageResult.config;
+            state.previews = res.pageResult.previews || {};
+            state.currentPage = res.pageResult.installedPage || state.currentPage;
+            setDirty(false);
+            renderAll();
+          }
+          renderAddonsCatalog();
+          renderOnlineCatalog();
+          els.addonsBackdrop.classList.add("hidden");
+          showToast("Installed '" + pack.name + "' onto page '" + state.currentPage + "'!");
+        } catch (err) {
+          showToast(err.message || "Install failed", true);
+        } finally {
+          btnInstPage.disabled = false;
+        }
+      });
+
+      const btnInstOnly = document.createElement("button");
+      btnInstOnly.type = "button";
+      btnInstOnly.className = "btn btn-secondary btn-sm";
+      btnInstOnly.textContent = installedIds.has(pack.id) ? "Update" : "Install";
+      btnInstOnly.addEventListener("click", async () => {
+        btnInstOnly.disabled = true;
+        try {
+          const res = await api.installOnlinePack(pack.file, false);
+          state.addons = res.addons || state.addons;
+          renderAddonsCatalog();
+          renderOnlineCatalog();
+          renderInspector();
+          showToast("Installed pack: " + pack.name);
+        } catch (err) {
+          showToast(err.message || "Install failed", true);
+        } finally {
+          btnInstOnly.disabled = false;
+        }
+      });
+
+      actionsRow.appendChild(btnInstPage);
+      actionsRow.appendChild(btnInstOnly);
+      card.appendChild(head);
+      card.appendChild(desc);
+      card.appendChild(meta);
+      card.appendChild(actionsRow);
+      els.onlineCatalogGrid.appendChild(card);
+    }
+  }
+
+  async function loadOnlineCatalog(forceRefresh = false) {
+    if (els.onlineCatalogStatus) els.onlineCatalogStatus.textContent = "Loading hosted pack catalog...";
+    try {
+      onlineCatalogData = await api.fetchOnlineCatalog(forceRefresh);
+      renderOnlineCatalog();
+    } catch (err) {
+      if (els.onlineCatalogStatus) els.onlineCatalogStatus.textContent = "Catalog error: " + err.message;
+    }
+  }
+
   async function openAddonsModal() {
     if (!els.addonsBackdrop) return;
     try {
@@ -3417,7 +3561,25 @@
         els.haTokenInput.value = "";
         els.haTokenInput.placeholder = settings.homeAssistant.hasToken ? "Saved (leave blank to keep)" : "Paste Home Assistant Long-Lived Access Token";
       }
+      if (settings && settings.lights && els.elgatoHostInput) {
+        els.elgatoHostInput.value = settings.lights.elgatoHost || "";
+        els.elgatoPortInput.value = settings.lights.elgatoPort || 9123;
+        els.wledHostInput.value = settings.lights.wledHost || "";
+        els.hueHostInput.value = settings.lights.hueHost || "";
+        els.hueUserInput.value = "";
+        els.hueUserInput.placeholder = settings.lights.hasHueUser ? "Saved (leave blank to keep)" : "Hue Bridge local API username";
+      }
+      if (settings && settings.pomodoro && els.pomoAutoCaffeineInput) {
+        els.pomoAutoCaffeineInput.checked = settings.pomodoro.autoCaffeine !== false;
+        els.pomoAnnounceInput.checked = settings.pomodoro.announceOnEcho !== false;
+      }
+      if (settings && settings.midi && els.hardwareTestOutput) {
+        els.hardwareTestOutput.textContent = settings.midi.available
+          ? 'CoreMIDI virtual port READY: "' + settings.midi.portName + '" — select it in Logic Pro, Ableton, Lightroom MIDI2LR, or DaVinci.'
+          : "CoreMIDI virtual port initializing (launch packaged app outside sandbox).";
+      }
       els.addonsBackdrop.classList.remove("hidden");
+      loadOnlineCatalog(false);
     } catch (err) {
       showToast(err.message || "Could not open Addons manager", true);
     }
@@ -3437,10 +3599,84 @@
             t.classList.toggle("active", t === tab);
           }
           els.addonsTabCatalog.classList.toggle("hidden", target !== "catalog");
+          if (els.addonsTabOnline) els.addonsTabOnline.classList.toggle("hidden", target !== "online");
           els.addonsTabObs.classList.toggle("hidden", target !== "obs");
           els.addonsTabHa.classList.toggle("hidden", target !== "ha");
+          if (els.addonsTabHardware) els.addonsTabHardware.classList.toggle("hidden", target !== "hardware");
+          if (target === "online") renderOnlineCatalog();
         });
       }
+    }
+
+    if (els.onlineCatalogSearch) {
+      els.onlineCatalogSearch.addEventListener("input", renderOnlineCatalog);
+    }
+    if (els.btnRefreshOnlineCatalog) {
+      els.btnRefreshOnlineCatalog.addEventListener("click", () => loadOnlineCatalog(true));
+    }
+
+    if (els.btnSaveHardware) {
+      els.btnSaveHardware.addEventListener("click", async () => {
+        try {
+          const patch = {
+            lights: {
+              elgatoHost: els.elgatoHostInput.value.trim(),
+              elgatoPort: Number.parseInt(els.elgatoPortInput.value, 10) || 9123,
+              wledHost: els.wledHostInput.value.trim(),
+              hueHost: els.hueHostInput.value.trim()
+            },
+            pomodoro: {
+              autoCaffeine: els.pomoAutoCaffeineInput.checked,
+              announceOnEcho: els.pomoAnnounceInput.checked
+            }
+          };
+          if (els.hueUserInput.value.trim().length > 0) patch.lights.hueUser = els.hueUserInput.value.trim();
+          state.addonSettings = await api.saveAddonSettings(patch);
+          els.hueUserInput.value = "";
+          showToast("Saved Studio Lights & Focus settings");
+        } catch (err) {
+          showToast(err.message || "Could not save settings", true);
+        }
+      });
+    }
+
+    if (els.btnTestElgato) {
+      els.btnTestElgato.addEventListener("click", async () => {
+        els.hardwareTestOutput.textContent = "Testing Elgato Key Light...";
+        try {
+          const res = await api.testElgato();
+          els.hardwareTestOutput.textContent = res.ok
+            ? "Elgato Key Light connected! Power: " + (res.state.on ? "ON" : "OFF") + " · Brightness: " + res.state.brightness + "% · Temp: " + res.state.kelvin + "K"
+            : "Elgato Error: " + (res.error || "Not reachable");
+        } catch (err) {
+          els.hardwareTestOutput.textContent = "Elgato Error: " + err.message;
+        }
+      });
+    }
+
+    if (els.btnTestWled) {
+      els.btnTestWled.addEventListener("click", async () => {
+        els.hardwareTestOutput.textContent = "Toggling WLED Strip...";
+        try {
+          const res = await api.testWled();
+          els.hardwareTestOutput.textContent = res.ok ? "WLED OK: " + res.label : "WLED Error: " + (res.error || "Not reachable");
+        } catch (err) {
+          els.hardwareTestOutput.textContent = "WLED Error: " + err.message;
+        }
+      });
+    }
+
+    if (els.btnTestMidi) {
+      els.btnTestMidi.addEventListener("click", async () => {
+        try {
+          const res = await api.testMidi();
+          els.hardwareTestOutput.textContent = res.ok
+            ? "CoreMIDI Test Sent: " + res.label + ' on virtual port "' + res.status.portName + '"'
+            : "CoreMIDI: " + (res.error || "Unavailable");
+        } catch (err) {
+          els.hardwareTestOutput.textContent = "CoreMIDI Error: " + err.message;
+        }
+      });
     }
 
     if (els.btnImportAddonPack) {
@@ -3599,6 +3835,16 @@
         } else if (target === "ha_brightness") {
           btn.label = "Dimmer";
           btn.action.entityId = "";
+        } else if (target === "elgato_brightness") {
+          btn.label = "Key Light";
+        } else if (target === "elgato_temp") {
+          btn.label = "Key Temp";
+        } else if (target === "wled_brightness") {
+          btn.label = "WLED Bri";
+        } else if (target === "midi_cc") {
+          btn.label = "MIDI CC";
+          btn.action.channel = 1;
+          btn.action.cc = 7;
         } else {
           btn.label = "Volume";
         }
@@ -3612,8 +3858,15 @@
       els.sliderTargetExtraInput.addEventListener("input", () => {
         const btn = findButton(state.selected.row, state.selected.col);
         if (!btn || !btn.action || btn.action.type !== "slider") return;
-        if (btn.action.target === "obs_volume") btn.action.inputName = els.sliderTargetExtraInput.value.trim();
-        else if (btn.action.target === "ha_brightness") btn.action.entityId = els.sliderTargetExtraInput.value.trim().toLowerCase();
+        if (btn.action.target === "obs_volume") {
+          btn.action.inputName = els.sliderTargetExtraInput.value.trim();
+        } else if (btn.action.target === "ha_brightness") {
+          btn.action.entityId = els.sliderTargetExtraInput.value.trim().toLowerCase();
+        } else if (btn.action.target === "midi_cc") {
+          const parts = els.sliderTargetExtraInput.value.split(":");
+          btn.action.channel = Math.max(1, Math.min(16, Number.parseInt(parts[0], 10) || 1));
+          btn.action.cc = Math.max(0, Math.min(127, Number.parseInt(parts[1], 10) || 1));
+        }
         setDirty(true);
       });
     }

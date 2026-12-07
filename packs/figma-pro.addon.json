@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "figma-pro",
+  "name": "Figma Design Pro",
+  "version": "1.0.0",
+  "author": "Affinity Smart AI",
+  "category": "Design",
+  "description": "Frame, Auto Layout, Create Component, Detach Instance, Group, Outline Mode, Zoom Fit, and Menu Export.",
+  "color": "#1E1E1E",
+  "accent": "#A259FF",
+  "symbol": "paintbrush.fill",
+  "pageName": "figma",
+  "autoSwitchApps": ["Figma"],
+  "actions": [
+    { "id": "frame", "label": "Frame (F)", "color": "#0A84FF", "symbol": "rectangle.3.group.fill", "driver": "hotkey", "key": "f", "modifiers": [] },
+    { "id": "auto_layout", "label": "Auto Layout", "color": "#7C3AED", "symbol": "square.stack.3d.up.fill", "driver": "hotkey", "key": "a", "modifiers": ["shift"] },
+    { "id": "make_component", "label": "Component", "color": "#9333EA", "symbol": "sparkles", "driver": "hotkey", "key": "k", "modifiers": ["command", "option"] },
+    { "id": "detach_instance", "label": "Detach", "color": "#334155", "symbol": "xmark.circle.fill", "driver": "hotkey", "key": "b", "modifiers": ["command", "option"] },
+    { "id": "group_sel", "label": "Group", "color": "#0F766E", "symbol": "folder.fill", "driver": "hotkey", "key": "g", "modifiers": ["command"] },
+    { "id": "outline_mode", "label": "Outlines", "color": "#4F46E5", "symbol": "eye.fill", "driver": "hotkey", "key": "y", "modifiers": ["command"] },
+    { "id": "zoom_fit", "label": "Zoom Fit", "color": "#0284C7", "symbol": "magnifyingglass", "driver": "hotkey", "key": "1", "modifiers": ["shift"] },
+    { "id": "export_dlg", "label": "Export...", "color": "#16A34A", "symbol": "paperplane.fill", "driver": "menu_click", "appName": "Figma", "menuPath": ["File", "Export..."] },
+    { "id": "undo", "label": "Undo", "color": "#475569", "symbol": "arrow.uturn.backward", "driver": "hotkey", "key": "z", "modifiers": ["command"] }
+  ]
+}

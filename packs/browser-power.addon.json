@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "browser-power",
+  "name": "Browser Power Pack (Arc / Safari / Chrome)",
+  "version": "1.0.0",
+  "author": "Affinity Smart AI",
+  "category": "Productivity",
+  "description": "New Tab, Reopen Closed Tab, Close Tab, Private/Incognito, DevTools, Hard Reload, Zoom Reset, Find, and Back/Forward.",
+  "color": "#2563EB",
+  "accent": "#60A5FA",
+  "symbol": "globe",
+  "pageName": "browser",
+  "autoSwitchApps": ["Google Chrome", "Safari", "Arc", "Brave Browser"],
+  "actions": [
+    { "id": "new_tab", "label": "New Tab", "color": "#0A84FF", "symbol": "plus.square.fill", "driver": "hotkey", "key": "t", "modifiers": ["command"] },
+    { "id": "reopen_tab", "label": "Reopen Tab", "color": "#0F766E", "symbol": "arrow.uturn.backward", "driver": "hotkey", "key": "t", "modifiers": ["command", "shift"] },
+    { "id": "close_tab", "label": "Close Tab", "color": "#B91C1C", "symbol": "xmark.circle.fill", "driver": "hotkey", "key": "w", "modifiers": ["command"] },
+    { "id": "incognito", "label": "Private Win", "color": "#1E293B", "symbol": "lock.fill", "driver": "hotkey", "key": "n", "modifiers": ["command", "shift"] },
+    { "id": "hard_reload", "label": "Hard Reload", "color": "#16A34A", "symbol": "bolt.fill", "driver": "hotkey", "key": "r", "modifiers": ["command", "shift"] },
+    { "id": "devtools", "label": "DevTools", "color": "#7C3AED", "symbol": "terminal.fill", "driver": "hotkey", "key": "i", "modifiers": ["command", "option"] },
+    { "id": "back", "label": "Back", "color": "#334155", "symbol": "backward.fill", "driver": "hotkey", "key": "[", "modifiers": ["command"] },
+    { "id": "forward", "label": "Forward", "color": "#334155", "symbol": "forward.fill", "driver": "hotkey", "key": "]", "modifiers": ["command"] },
+    { "id": "zoom_reset", "label": "Zoom 100%", "color": "#0284C7", "symbol": "magnifyingglass", "driver": "hotkey", "key": "0", "modifiers": ["command"] },
+    { "id": "find", "label": "Find Page", "color": "#4F46E5", "symbol": "magnifyingglass", "driver": "hotkey", "key": "f", "modifiers": ["command"] }
+  ]
+}

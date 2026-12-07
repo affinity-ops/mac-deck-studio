@@ -829,6 +829,25 @@ function registerIpc() {
   ipcMain.handle("studio:testObs", async () => bridge.addonManager.testObs());
   ipcMain.handle("studio:testHomeAssistant", async () => bridge.addonManager.testHomeAssistant());
   ipcMain.handle("studio:listAudioDevices", async () => bridge.addonManager.listAudioDevices());
+  ipcMain.handle("studio:fetchOnlineCatalog", async (_event, forceRefresh) => {
+    return bridge.addonManager.fetchOnlineCatalog(Boolean(forceRefresh));
+  });
+  ipcMain.handle("studio:installOnlinePack", async (_event, { file, addPage }) => {
+    const installed = await bridge.addonManager.installOnlinePack(file);
+    let pageRes = null;
+    if (addPage) {
+      pageRes = await bridge.installAddonPagePack(installed.id);
+    }
+    pushStatusToRenderer();
+    return {
+      addon: installed,
+      addons: bridge.addonManager.listAddons(),
+      pageResult: pageRes
+    };
+  });
+  ipcMain.handle("studio:testElgato", async () => bridge.addonManager.testElgato());
+  ipcMain.handle("studio:testWled", async () => bridge.addonManager.testWled());
+  ipcMain.handle("studio:testMidi", async () => bridge.addonManager.testMidi());
 
   // Built-in Web / iPad Client & QR Pairing IPC
   ipcMain.handle("studio:getWebPairingInfo", async () => bridge.getWebPairingInfo());
@@ -902,6 +921,8 @@ if (!gotSingleInstanceLock) {
       defaultConfigPath: getResourcePath("default_deck_config.json"),
       voiceHelperPath: getResourcePath("mac-deck-voice"),
       locationAddonPath: getResourcePath("mac-deck-location.node"),
+      midiAddonPath: getResourcePath("mac-deck-midi.node"),
+      bundledPacksDir: app.isPackaged ? path.join(process.resourcesPath, "packs") : path.join(__dirname, "..", "packs"),
       clientApkPath,
       clientApkVersion: "2.2.1",
       initialAllowedIp: null,

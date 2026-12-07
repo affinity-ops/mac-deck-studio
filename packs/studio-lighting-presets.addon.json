@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "studio-lighting-presets",
+  "name": "Studio Lighting Presets (Elgato / WLED / Hue)",
+  "version": "1.0.0",
+  "author": "Affinity Smart AI",
+  "category": "Studio Hardware",
+  "description": "One-tap Elgato Key Light On-Air, Warm Desk, Daylight, Lights Off, WLED Presets 1 & 2, and Philips Hue Light 1 toggle.",
+  "color": "#D97706",
+  "accent": "#FBBF24",
+  "symbol": "lightbulb.fill",
+  "pageName": "lighting",
+  "autoSwitchApps": [],
+  "actions": [
+    { "id": "elgato_toggle", "label": "Key Light", "color": "#D97706", "symbol": "lightbulb.fill", "driver": "elgato_toggle" },
+    { "id": "elgato_onair", "label": "On Air 85%", "color": "#0A84FF", "symbol": "video.fill", "driver": "elgato_set", "on": true, "brightness": 85, "kelvin": 5200 },
+    { "id": "elgato_warm", "label": "Warm 3200K", "color": "#E86F00", "symbol": "sun.max.fill", "driver": "elgato_set", "on": true, "brightness": 45, "kelvin": 3200 },
+    { "id": "elgato_off", "label": "Key Off", "color": "#334155", "symbol": "moon.fill", "driver": "elgato_set", "on": false },
+    { "id": "wled_toggle", "label": "WLED Strip", "color": "#7C3AED", "symbol": "sparkles", "driver": "wled_toggle" },
+    { "id": "wled_p1", "label": "WLED Scene 1", "color": "#4F46E5", "symbol": "bolt.fill", "driver": "wled_set", "on": true, "preset": 1 },
+    { "id": "wled_p2", "label": "WLED Scene 2", "color": "#0F766E", "symbol": "bolt.fill", "driver": "wled_set", "on": true, "preset": 2 },
+    { "id": "hue_l1", "label": "Hue Light 1", "color": "#0284C7", "symbol": "lightbulb.fill", "driver": "hue_light", "lightId": 1 }
+  ]
+}

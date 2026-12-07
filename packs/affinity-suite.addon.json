@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "affinity-suite",
+  "name": "Affinity Photo & Designer",
+  "version": "1.0.0",
+  "author": "Affinity Smart AI",
+  "category": "Creative",
+  "description": "Fast editing deck for Affinity Photo, Designer & Publisher: Merge Visible, Rasterize, Pen, Node, Zoom Fit & Export.",
+  "color": "#4C1D95",
+  "accent": "#C084FC",
+  "symbol": "paintbrush.fill",
+  "pageName": "affinity",
+  "autoSwitchApps": ["Affinity Photo 2", "Affinity Designer 2", "Affinity Publisher 2", "Affinity Photo", "Affinity Designer"],
+  "actions": [
+    { "id": "move_tool", "label": "Move (V)", "color": "#0A84FF", "symbol": "sparkles", "driver": "hotkey", "key": "v", "modifiers": [] },
+    { "id": "node_tool", "label": "Node (A)", "color": "#4F46E5", "symbol": "paintbrush.fill", "driver": "hotkey", "key": "a", "modifiers": [] },
+    { "id": "pen_tool", "label": "Pen (P)", "color": "#7C3AED", "symbol": "paintbrush.fill", "driver": "hotkey", "key": "p", "modifiers": [] },
+    { "id": "brush_tool", "label": "Brush (B)", "color": "#0284C7", "symbol": "paintbrush.fill", "driver": "hotkey", "key": "b", "modifiers": [] },
+    { "id": "group", "label": "Group", "color": "#0F766E", "symbol": "rectangle.3.group.fill", "driver": "hotkey", "key": "g", "modifiers": ["command"] },
+    { "id": "ungroup", "label": "Ungroup", "color": "#334155", "symbol": "rectangle.3.group.fill", "driver": "hotkey", "key": "g", "modifiers": ["command", "shift"] },
+    { "id": "merge_visible", "label": "Merge Vis", "color": "#5B4CE2", "symbol": "square.stack.3d.up.fill", "driver": "hotkey", "key": "e", "modifiers": ["command", "shift", "option"] },
+    { "id": "convert_curves", "label": "To Curves", "color": "#D97706", "symbol": "wand.and.stars", "driver": "hotkey", "key": "return", "modifiers": ["command"] },
+    { "id": "zoom_fit", "label": "Zoom Fit", "color": "#0284C7", "symbol": "magnifyingglass", "driver": "hotkey", "key": "0", "modifiers": ["command"] },
+    { "id": "export_dlg", "label": "Export...", "color": "#16A34A", "symbol": "paperplane.fill", "driver": "hotkey", "key": "s", "modifiers": ["command", "shift", "option"] },
+    { "id": "undo", "label": "Undo", "color": "#475569", "symbol": "arrow.uturn.backward", "driver": "hotkey", "key": "z", "modifiers": ["command"] }
+  ]
+}

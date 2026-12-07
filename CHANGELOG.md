@@ -5,6 +5,26 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.4.0] — 2026-12-07
+
+### Added
+- **Hosted Online Pack Catalog (`packs/catalog.json` + 12 Hosted Packs + `src/pack-catalog.js`):**
+  - Browse, search, and 1-click install **12 hosted declarative packs** straight from `affinity-ops/mac-deck-studio/packs` inside **Addons → Online Pack Catalog** (with automatic offline fallback to bundled packs and strict declarative validation — zero remote code execution):
+    - **Video & Creative:** **Final Cut Pro**, **DaVinci Resolve**, **Affinity Photo & Designer**, **Figma Design Pro**, **Blender 3D Viewport**
+    - **Music & Audio:** **Logic Pro Studio**, **Ableton Live (Hotkey + OSC)**, **Podcast & Voiceover Desk**
+    - **Developer & Productivity:** **AI Coding IDE (Antigravity / Cursor / VS Code / Xcode)**, **Browser Power Pack (Arc / Safari / Chrome)**, **Obsidian & Notion Knowledge Desk**, and **Studio Lighting Presets**
+- **Direct Studio Lighting Driver (`src/studio-lights-client.js`):**
+  - Control **Elgato Key Light / Key Light Air / Ring Light** (`:9123/elgato/lights` — toggle, brightness `0–100%`, color temp `2900K–7000K`), **WLED LED Strips** (toggle, brightness, presets, RGB hex color), and **Philips Hue Local Bridges** directly over LAN — zero Home Assistant required!
+  - Added live **`Key Light`** dynamic widget (`elgato_light`) plus interactive iPad/Web slider targets (`elgato_brightness`, `elgato_temp`, `wled_brightness`).
+- **Native Universal macOS CoreMIDI Virtual Controller (`native/mac-deck-midi.mm`, `assets/mac-deck-midi.node`, `src/midi-sender.js`):**
+  - Ships a universal (`x86_64` + `arm64`, macOS 11+) CoreMIDI N-API addon creating a persistent virtual MIDI source named **`Mac Deck Studio`** — send `<1 ms` **MIDI CC faders**, **MIDI Notes**, and **Program Changes** straight into **Logic Pro**, **Ableton Live**, **Lightroom (`MIDI2LR`)**, **DaVinci Resolve**, and **Premiere Pro**.
+- **Pomodoro & Desk Focus Engine (`src/pomodoro-engine.js`):**
+  - Built-in 25m Focus / 50m Deep Work / 5m Break countdown engine with a live **`Focus Timer`** dynamic tile (`pomodoro_status`), automatic **Caffeine** keep-awake during Focus sessions, and spoken Echo Show 5 chimes via Piper TTS.
+- **Studio UI & Layout Polish:**
+  - Upgraded **Addons Modal** with 5 tabs (`Installed Packs`, `Online Pack Catalog`, `OBS Studio (v5)`, `Home Asst & Audio`, `Lights, MIDI & Focus`), expanded default window (`1380×840`), dark native scrollbars, and zero-overflow Echo bezel scaling.
+
+---
+
 ## [2.3.0] — 2026-12-07
 
 ### Added

@@ -1,9 +1,10 @@
 # Mac Deck Studio
 
 [![Platform](https://img.shields.io/badge/macOS-Intel%20%26%20Apple%20Silicon-0A84FF?style=flat-square&logo=apple&logoColor=white)](https://github.com/affinity-ops/mac-deck-studio/releases/latest)
-[![Version](https://img.shields.io/badge/Version-2.3.0-5E5CE6?style=flat-square)](CHANGELOG.md)
-[![Android Client](https://img.shields.io/badge/Android%20Client-56%20KB%20Native-1DB954?style=flat-square)](android-client/MacDeckClient.apk)
-[![Web PWA](https://img.shields.io/badge/iPad%20%2F%20Browser-Built--In%20PWA%20%2B%20QR-0284C7?style=flat-square)](#ipad-iphone--any-browser-web-pwa--qr-pairing)
+[![Version](https://img.shields.io/badge/Version-2.4.0-5E5CE6?style=flat-square)](CHANGELOG.md)
+[![Android Client](https://img.shields.io/badge/Android%20Client-Native%20APK-1DB954?style=flat-square)](android-client/MacDeckClient.apk)
+[![Online Packs](https://img.shields.io/badge/Addon%20Packs-24%20Built--In%20%2B%20Hosted-D97706?style=flat-square)](#1-addons-third-party-packs--hosted-online-catalog-v240)
+[![Web PWA](https://img.shields.io/badge/iPad%20%2F%20Browser-Built--In%20PWA%20%2B%20QR-0284C7?style=flat-square)](#2-ipad-iphone--any-browser-web-pwa--qr-pairing)
 [![Runtime Deps](https://img.shields.io/badge/Runtime%20npm%20Deps-Zero-30D158?style=flat-square)](#architecture--security)
 [![License: MIT](https://img.shields.io/badge/License-MIT-7C3AED?style=flat-square)](LICENSE)
 
@@ -20,11 +21,12 @@ Grab the ready-to-install macOS `.dmg` and Android APKs from **[GitHub Releases]
 
 | Platform / Download | File |
 |---|---|
-| **Intel Mac (`x64` · macOS 11+)** | [`Mac-Deck-Studio-2.3.0-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/latest) |
-| **Apple Silicon (`arm64` · M1–M4 · macOS 11+)** | [`Mac-Deck-Studio-2.3.0-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/latest) |
+| **Intel Mac (`x64` · macOS 11+)** | [`Mac-Deck-Studio-2.4.0-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/latest) |
+| **Apple Silicon (`arm64` · M1–M4 · macOS 11+)** | [`Mac-Deck-Studio-2.4.0-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/latest) |
 | **iPad / iPhone / Any Browser** | Built-in Web PWA served directly by Mac Deck Studio (scan **iPad / QR** in app!) |
-| **Echo Show 5 / Android Native Touch Client (`56 KB`)** | [`MacDeckClient.apk`](android-client/MacDeckClient.apk) |
+| **Echo Show 5 / Android Native Touch Client (`1.2 MB` w/ Weather Engine)** | [`MacDeckClient.apk`](android-client/MacDeckClient.apk) |
 | **Echo Show 5 / Android Voice Satellite (Optional)** | [`MacDeckVoice.apk`](android-voice/MacDeckVoice.apk) |
+| **Hosted Online Pack Catalog** | [`packs/catalog.json`](packs/catalog.json) (1-click install inside **Addons → Online Pack Catalog**) |
 | **Homebrew Cask Template** | [`packaging/homebrew/mac-deck-studio.rb`](packaging/homebrew/mac-deck-studio.rb) |
 
 See [CHANGELOG.md](CHANGELOG.md) for the full version history.
@@ -35,14 +37,13 @@ See [CHANGELOG.md](CHANGELOG.md) for the full version history.
 
 Mac Deck Studio pairs an **Electron desktop editor + native macOS AppKit / CoreLocation / Speech helpers** (with **zero third-party runtime npm dependencies**) with first-party **56 KB native Android APKs** and a **built-in Web/PWA client**:
 
-### 1. Addons & Third-Party Packs (`v2.3.0`)
-Open **Addons** in the top bar to drop entire auto-switching pages onto your deck in one click—or import/export shareable `.addon.json` community packs (see [`examples/figma-pro.addon.json`](examples/figma-pro.addon.json)):
-- **Adobe Creative Cloud Pro Packs:** Ready-made pages for **Adobe Photoshop**, **Adobe Premiere Pro & After Effects**, **Adobe Illustrator**, and **Adobe Lightroom Classic** with Smart Deck auto-switching and a **Universal macOS Menu Bar Clicker** (`menu_click`) that clicks any nested menu item (`Edit > Content-Aware Fill...`, `Sequence > Render In to Out`, `Object > Expand Appearance`) even when no hotkey exists.
-- **OBS Studio (Native WebSocket v5):** Zero-dependency RFC 6455 client with SHA-256 auth for Scene Switching, Start/Stop Stream & Record, Audio Source Mute & Volume Sliders, Replay Buffer Save, Studio Mode, and a live **`OBS Status`** tile.
-- **Home Assistant:** Direct REST integration for lights, switches, scenes, dimmers, and live **`Home Asst`** entity status tiles.
-- **macOS Pro Tricks:** BetterTouchTool-style Window Snapping (`Left`, `Right`, `Maximize`, `Center`, `Top`, `Bottom`, `Next Display`), built-in **Caffeine** keep-awake toggle + live widget, CoreAudio device scanner + `SwitchAudioSource` output switcher, and Universal App Menu Clicker.
-- **Meetings & Comms Pack:** One-tap Zoom, Microsoft Teams, Discord, and Slack controls with call auto-switching.
-- **OSC Audio & Stage UDP Sender:** Control Ableton Live, Logic Pro, TouchDesigner, Resolume, QLab, and Behringer X32/XR18 mixers over LAN UDP.
+### 1. Addons, Third-Party Packs & Hosted Online Catalog (`v2.4.0`)
+Open **Addons** in the top bar to drop any of **24 built-in + hosted online packs** onto a new auto-switching deck page in one click—or import/export shareable declarative `.addon.json` community packs ([`packs/catalog.json`](packs/catalog.json)):
+- **Creative, Video & 3D Packs:** **Adobe Photoshop**, **Premiere Pro & After Effects**, **Illustrator**, **Lightroom Classic**, **Final Cut Pro**, **DaVinci Resolve**, **Affinity Photo & Designer**, **Figma Design Pro**, and **Blender 3D** — backed by a **Universal macOS Menu Bar Clicker** (`menu_click`) that triggers any nested menu item even when no hotkey exists.
+- **Direct Studio Lighting (Zero Home Assistant Needed):** Native LAN drivers + touch sliders for **Elgato Key Light** (brightness + `2900K–7000K` color temp), **WLED LED Strips** (brightness, presets, RGB colors), and **Philips Hue Local Bridges**.
+- **Native CoreMIDI Virtual Controller & OSC Audio:** Universal macOS CoreMIDI virtual port (**"Mac Deck Studio"**) sending `<1 ms` MIDI CC faders, Notes, and Program Changes into **Logic Pro**, **Ableton Live**, **Lightroom (`MIDI2LR`)**, **DaVinci Resolve**, and **Premiere**, plus pure UDP **OSC** and **Podcast & Voiceover** packs.
+- **OBS Studio (WebSocket v5) & Home Assistant:** Zero-dependency OBS v5 client (scenes, stream/record, audio sliders, replay buffer, live `OBS Status` tile) + Home Assistant REST control & live entity tiles.
+- **Developer, Productivity & Focus Packs:** **AI Coding IDE (Antigravity / Cursor / VS Code / Xcode)**, **Browser Power Pack**, **Obsidian & Notion**, **Meetings & Comms (Zoom / Teams / Discord / Slack)**, **macOS Pro Tricks** (BetterTouchTool-style Window Snapping, Caffeine, Audio Output Switcher), and **Pomodoro & Desk Focus** (25m/50m live countdown tile + auto-Caffeine + Echo spoken chimes).
 
 ### 2. iPad, iPhone & Any-Browser Web PWA + QR Pairing (`v2.3.0`)
 - Click **iPad / QR** in Mac Deck Studio and point your iPad or phone camera at the generated SVG QR code to open the built-in touch deck at `http://<Mac-IP>:8191/`.
