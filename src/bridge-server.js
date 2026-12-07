@@ -8,6 +8,13 @@ const os = require("os");
 const path = require("path");
 const { URL } = require("url");
 const { StatusMonitorService } = require("./status-monitor");
+const { AddonManager, ADDON_ID_RE, ACTION_ID_RE } = require("./addon-manager");
+const { encodeQrMatrix } = require("./qr-svg");
+const { HA_ENTITY_RE } = require("./home-assistant-client");
+
+const WEB_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const ALLOWED_SLIDER_TARGETS = new Set(["mac_volume", "obs_volume", "ha_brightness"]);
+const JSON_PATH_RE = /^[a-zA-Z0-9_.\[\]-]{1,96}$/;
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MAX_WS_PAYLOAD_BYTES = 65536;
@@ -71,7 +78,10 @@ const LIVE_WIDGETS_META = [
   { widget: "runner_model", label: "AI Model", color: "#2563EB", symbol: "sparkles", description: "Currently loaded Ollama model & size (tap for dashboard)" },
   { widget: "runner_vram", label: "AI VRAM", color: "#0F766E", symbol: "cpu", description: "Unified Memory / VRAM load & thermal status" },
   { widget: "runner_status", label: "AI Control", color: "#1E293B", symbol: "stop.circle.fill", description: "Active AI pipeline status — turns red to Abort on tap" },
-  { widget: "external_slot", label: "Custom Live", color: "#475569", symbol: "antenna.radiowaves.left.and.right", description: "Custom live tile updated by local daemons via Push API" }
+  { widget: "obs_status", label: "OBS Status", color: "#1E293B", symbol: "video.fill", description: "Live OBS Studio scene, recording & stream status (tap to refresh)" },
+  { widget: "ha_entity", label: "Home Asst", color: "#0284C7", symbol: "lightbulb.fill", description: "Live Home Assistant entity state (tap to toggle)" },
+  { widget: "caffeine_status", label: "Caffeine", color: "#D97706", symbol: "cup.and.saucer.fill", description: "Keep Mac Awake status (tap to toggle caffeinate)" },
+  { widget: "external_slot", label: "Custom Live", color: "#475569", symbol: "antenna.radiowaves.left.and.right", description: "Custom live tile updated by local daemons or Smart Webhooks" }
 ];
 
 const ALLOWED_LIVE_WIDGETS = new Set(LIVE_WIDGETS_META.map((w) => w.widget));
@@ -502,7 +512,46 @@ function validateAction(act, validPageNames, allowMulti = true) {
     if (!safeUrl) throw new Error("Webhook URL must be a valid http(s) URL (metadata IPs blocked)");
     const method = String(act.method || "POST").toUpperCase() === "GET" ? "GET" : "POST";
     const rawBody = typeof act.body === "string" ? act.body.replace(/\0/g, "").slice(0, 4096) : "";
-    return { type: "webhook", url: safeUrl, method, body: method === "POST" ? rawBody : "" };
+    const out = { type: "webhook", url: safeUrl, method, body: method === "POST" ? rawBody : "" };
+    const jp = typeof act.jsonPath === "string" ? act.jsonPath.trim() : "";
+    const targetSlotId = typeof act.targetSlotId === "string" ? act.targetSlotId.trim() : "";
+    if (jp && JSON_PATH_RE.test(jp)) out.jsonPath = jp;
+    if (targetSlotId && EXTERNAL_SLOT_ID_RE.test(targetSlotId)) out.targetSlotId = targetSlotId;
+    return out;
+  }
+  if (type === "addon") {
+    const addonId = String(act.addonId || "").trim().toLowerCase();
+    const actionId = String(act.actionId || "").trim().toLowerCase();
+    if (!ADDON_ID_RE.test(addonId) || !ACTION_ID_RE.test(actionId)) {
+      throw new Error("Invalid addon or action identifier");
+    }
+    const cleanParams = {};
+    if (act.params && typeof act.params === "object" && !Array.isArray(act.params)) {
+      for (const [k, v] of Object.entries(act.params)) {
+        if (!/^[a-zA-Z0-9_]{1,32}$/.test(k)) continue;
+        if (typeof v === "string") cleanParams[k] = v.replace(/\0/g, "").slice(0, 256);
+        else if (typeof v === "number" && Number.isFinite(v)) cleanParams[k] = v;
+        else if (typeof v === "boolean") cleanParams[k] = v;
+      }
+    }
+    return { type: "addon", addonId, actionId, params: cleanParams };
+  }
+  if (type === "slider" && allowMulti) {
+    const target = String(act.target || "mac_volume").trim().toLowerCase();
+    if (!ALLOWED_SLIDER_TARGETS.has(target)) {
+      throw new Error("Unsupported slider target: " + target);
+    }
+    const min = Number.isFinite(Number(act.min)) ? Math.max(0, Math.min(99, Math.round(Number(act.min)))) : 0;
+    const max = Number.isFinite(Number(act.max)) ? Math.max(min + 1, Math.min(100, Math.round(Number(act.max)))) : 100;
+    const out = { type: "slider", target, min, max };
+    if (target === "obs_volume") {
+      out.inputName = String(act.inputName || "Mic/Aux").replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 96);
+    } else if (target === "ha_brightness") {
+      const eid = String(act.entityId || "").trim().toLowerCase();
+      if (eid && !HA_ENTITY_RE.test(eid)) throw new Error("Invalid Home Assistant entityId for slider");
+      out.entityId = eid;
+    }
+    return out;
   }
   if (type === "live" && allowMulti) {
     const widget = String(act.widget || "").trim();
@@ -515,6 +564,13 @@ function validateAction(act, validPageNames, allowMulti = true) {
         throw new Error("Custom live Slot ID must be 1-48 letters, digits, ., _, or -");
       }
       return { type: "live", widget, slotId };
+    }
+    if (widget === "ha_entity") {
+      const entityId = String(act.entityId || "").trim().toLowerCase();
+      if (entityId && !HA_ENTITY_RE.test(entityId)) {
+        throw new Error("Invalid Home Assistant entity ID (e.g. light.desk_lamp)");
+      }
+      return { type: "live", widget, entityId };
     }
     return { type: "live", widget };
   }
@@ -533,8 +589,8 @@ function validateAction(act, validPageNames, allowMulti = true) {
     return { type: "delay", ms };
   }
   if (type === "multi" && allowMulti) {
-    if (!Array.isArray(act.steps) || act.steps.length < 1 || act.steps.length > 8) {
-      throw new Error("Multi-Action routine must have 1 to 8 steps");
+    if (!Array.isArray(act.steps) || act.steps.length < 1 || act.steps.length > 12) {
+      throw new Error("Multi-Action routine must have 1 to 12 steps");
     }
     const cleanSteps = act.steps.map((step) => validateAction(step, validPageNames, false));
     return { type: "multi", steps: cleanSteps };
@@ -550,6 +606,8 @@ function defaultSymbolForAction(action) {
     case "snippet": return "text.quote";
     case "shortcut": return "wand.and.stars";
     case "webhook": return "paperplane.fill";
+    case "addon": return "puzzlepiece.extension.fill";
+    case "slider": return "slider.horizontal.3";
     case "live": {
       const meta = LIVE_WIDGETS_META.find((w) => w.widget === action.widget);
       return meta ? meta.symbol : "clock.fill";
@@ -607,6 +665,12 @@ function validateAndNormalizeConfig(raw, customIconsDir = null) {
       }
       const slotKey = r + ":" + c;
       if (seen.has(slotKey)) throw new Error("Duplicate button at " + slotKey);
+      const colSpan = Number.parseInt(btn.colSpan, 10) === 2 && (c + 1 < columns) ? 2 : 1;
+      if (colSpan === 2) {
+        const nextKey = r + ":" + (c + 1);
+        if (seen.has(nextKey)) throw new Error("Wide tile overlaps slot " + nextKey);
+        seen.add(nextKey);
+      }
       seen.add(slotKey);
 
       const label = String(btn.label || "").trim().slice(0, 24);
@@ -615,6 +679,11 @@ function validateAndNormalizeConfig(raw, customIconsDir = null) {
 
       const cleanAction = validateAction(btn.action, validPageNames, true);
       const cleanBtn = { row: r, col: c, label, color, action: cleanAction };
+      if (colSpan === 2) cleanBtn.colSpan = 2;
+      if (btn.confirm) cleanBtn.confirm = true;
+      if (btn.longPressAction && typeof btn.longPressAction === "object") {
+        cleanBtn.longPressAction = validateAction(btn.longPressAction, validPageNames, false);
+      }
 
       if (cleanAction.type === "open_app") {
         cleanBtn.app = cleanAction.app;
@@ -831,6 +900,32 @@ function isPrivateLanIp(ip) {
   return false;
 }
 
+function extractJsonPath(obj, dotPath) {
+  if (!obj || typeof obj !== "object" || typeof dotPath !== "string" || !dotPath.trim()) return undefined;
+  const parts = dotPath.trim().replace(/\[(\d+)\]/g, ".$1").split(".").filter(Boolean);
+  let cur = obj;
+  for (const part of parts) {
+    if (part === "__proto__" || part === "constructor" || part === "prototype") return undefined;
+    if (cur === null || cur === undefined || typeof cur !== "object") return undefined;
+    if (!Object.prototype.hasOwnProperty.call(cur, part)) return undefined;
+    cur = cur[part];
+  }
+  return cur;
+}
+
+function parseCookies(cookieHeader) {
+  const out = {};
+  if (typeof cookieHeader !== "string" || !cookieHeader) return out;
+  for (const pair of cookieHeader.split(";")) {
+    const eq = pair.indexOf("=");
+    if (eq <= 0) continue;
+    const key = pair.slice(0, eq).trim();
+    const val = pair.slice(eq + 1).trim();
+    if (key) out[key] = val;
+  }
+  return out;
+}
+
 class MacDeckBridgeServer {
   constructor(options) {
     this.dataDir = options.dataDir;
@@ -869,11 +964,16 @@ class MacDeckBridgeServer {
     this.machineName = (os.hostname() || "Mac-Deck-Studio").split(".")[0];
     this.tileCache = new TileCache(path.join(this.dataDir, ".tile_cache"), this.renderScriptPath, this.customIconsDir);
     this.statusMonitor = new StatusMonitorService(this.dataDir);
+    this.addonManager = new AddonManager(this.dataDir);
+    this.webClientDir = path.join(__dirname, "web-client");
+    this.webSessions = new Map();
+    this.pairingPin = this._generatePairingPin();
     this.token = this._loadOrCreateToken();
     this.pairedClients = this._loadPairedClients();
     this.settings = this._loadSettings(options.initialAllowedIp || null);
     this.config = this._loadInitialConfig();
     this.httpLimiter = new RateLimiter(80, 10000);
+    this.authLimiter = new RateLimiter(15, 60000);
     this.pushLimiter = new RateLimiter(180, 10000);
     this.actionLimiter = new RateLimiter(30, 5000);
     this.externalTileStates = new Map();
@@ -1578,6 +1678,50 @@ class MacDeckBridgeServer {
         subText: this.liveState.weatherDesc || "Tap to update"
       };
     }
+    if (widget === "obs_status") {
+      const obs = this.addonManager.obs.getState();
+      if (!obs.connected) {
+        return { label: btn.label || "OBS", color: "#334155", bigText: "OFFLINE", subText: "Configure in Addons" };
+      }
+      if (obs.streaming) {
+        return { label: btn.label || "OBS LIVE", color: "#DC2626", bigText: "LIVE", subText: (obs.currentScene || "Streaming").slice(0, 18) };
+      }
+      if (obs.recording) {
+        return { label: btn.label || "OBS REC", color: "#B91C1C", bigText: "REC", subText: (obs.currentScene || "Recording").slice(0, 18) };
+      }
+      return { label: btn.label || "OBS", color: "#0F766E", bigText: "READY", subText: (obs.currentScene || "Connected").slice(0, 18) };
+    }
+    if (widget === "ha_entity") {
+      const eid = String((btn.action && btn.action.entityId) || "").trim().toLowerCase();
+      const cached = eid ? this.addonManager.ha.entityCache.get(eid) : null;
+      if (cached) {
+        const isOn = cached.state === "on" || cached.state === "home" || cached.state === "open";
+        const big = cached.brightness !== null
+          ? cached.brightness + "%"
+          : (cached.unit ? `${cached.state}${cached.unit}` : cached.state.toUpperCase()).slice(0, 10);
+        return {
+          label: btn.label || cached.friendlyName.slice(0, 16),
+          color: isOn ? "#16A34A" : "#334155",
+          bigText: big,
+          subText: eid.slice(0, 18)
+        };
+      }
+      return {
+        label: btn.label || "Home Asst",
+        color: btn.color || "#0284C7",
+        bigText: "HA",
+        subText: eid ? eid.slice(0, 18) : "Set entity"
+      };
+    }
+    if (widget === "caffeine_status") {
+      const active = this.addonManager.caffeine.isActive();
+      return {
+        label: btn.label || "Caffeine",
+        color: active ? "#D97706" : "#334155",
+        bigText: active ? "AWAKE" : "OFF",
+        subText: active ? "Sleep blocked" : "Tap to keep awake"
+      };
+    }
     if (
       widget === "runner_tps" ||
       widget === "runner_model" ||
@@ -1983,6 +2127,54 @@ class MacDeckBridgeServer {
     return this.settings;
   }
 
+  _generatePairingPin() {
+    return String(crypto.randomInt(100000, 1000000));
+  }
+
+  rotatePairingPin() {
+    this.pairingPin = this._generatePairingPin();
+    return this.getWebPairingInfo();
+  }
+
+  getWebPairingInfo() {
+    const host = this.boundHost && this.boundHost !== "127.0.0.1" ? this.boundHost : getLocalLanIp();
+    const url = `http://${host}:${this.settings.port}/`;
+    let qr = null;
+    try {
+      qr = encodeQrMatrix(url);
+    } catch (_e) {
+      qr = null;
+    }
+    return {
+      url,
+      pin: this.pairingPin,
+      machineName: this.machineName,
+      port: this.settings.port,
+      activeWebSessions: this.webSessions.size,
+      qr
+    };
+  }
+
+  async installAddonPagePack(addonId) {
+    const pack = this.addonManager.buildPagePack(addonId, this.config.grid);
+    let pageName = pack.pageName;
+    if (this.config.pages[pageName]) {
+      let n = 2;
+      while (this.config.pages[`${pageName}_${n}`] && n < 20) n++;
+      pageName = `${pageName}_${n}`.slice(0, 32);
+    }
+    const nextConfig = JSON.parse(JSON.stringify(this.config));
+    nextConfig.pages[pageName] = pack.buttons;
+    if (Array.isArray(pack.autoSwitchApps) && pack.autoSwitchApps.length > 0) {
+      nextConfig.pageTriggers = nextConfig.pageTriggers || {};
+      nextConfig.pageTriggers[pageName] = pack.autoSwitchApps;
+    }
+    const saved = await this.saveConfig(nextConfig, pageName);
+    this.lastEvent = `Installed Addon page: ${pageName}`;
+    this.onChange();
+    return { ...saved, installedPage: pageName };
+  }
+
   getStudioPayload() {
     const previews = {};
     for (const [pageName, buttons] of Object.entries(this.config.pages)) {
@@ -1999,7 +2191,10 @@ class MacDeckBridgeServer {
       mediaActions: MEDIA_ACTIONS_META,
       hotkeyPresets: HOTKEY_PRESETS,
       liveWidgets: LIVE_WIDGETS_META,
-      symbols: CURATED_SYMBOLS
+      symbols: CURATED_SYMBOLS,
+      addons: this.addonManager.listAddons(),
+      addonSettings: this.addonManager.getSettings(true),
+      webPairing: this.getWebPairingInfo()
     };
   }
 
@@ -2019,6 +2214,8 @@ class MacDeckBridgeServer {
       connectedClients: Array.from(this.activeClients).map((c) => ({
         ip: c.peerIp,
         page: c.currentPage,
+        name: c.deviceName || (c.peerIp === "127.0.0.1" || c.peerIp === "::1" ? "Echo Show 5" : "Touch Client"),
+        type: c.deviceType || "android",
         via: c.peerIp === "127.0.0.1" || c.peerIp === "::1" ? "USB" : "Wi-Fi"
       })),
       weatherCity: this.liveState.weatherCity || "",
@@ -2110,18 +2307,30 @@ class MacDeckBridgeServer {
       TotalPages: pageNames.length,
       Buttons: buttons.map((btn) => {
         const liveSpec = btn.action && btn.action.type === "live" ? this._getLiveTileSpec(btn) : null;
+        const isSlider = Boolean(btn.action && btn.action.type === "slider");
         const repeatable = Boolean(
           btn.action && btn.action.type === "media" &&
           (btn.action.cmd === "vol_up" || btn.action.cmd === "vol_down")
         );
-        return {
+        const out = {
           Position_X: btn.col,
           Position_Y: btn.row,
           BackgroundColorHex: liveSpec ? liveSpec.color : btn.color,
+          Color: liveSpec ? liveSpec.color : btn.color,
+          Label: liveSpec ? liveSpec.label : btn.label,
           IconBase64: this._getTileBase64(btn),
           LabelBase64: null,
-          Repeatable: repeatable
+          Repeatable: repeatable,
+          ColSpan: btn.colSpan === 2 ? 2 : 1,
+          Confirm: Boolean(btn.confirm)
         };
+        if (isSlider) {
+          out.TileKind = "slider";
+          out.SliderMin = btn.action.min ?? 0;
+          out.SliderMax = btn.action.max ?? 100;
+          out.SliderValue = btn.action.target === "mac_volume" ? this.liveState.volume : 50;
+        }
+        return out;
       })
     };
   }
@@ -2372,6 +2581,27 @@ class MacDeckBridgeServer {
       if (!resp.ok) {
         return { ok: false, warning: `Webhook returned HTTP ${resp.status}` };
       }
+      // Bidirectional Smart Webhook: parse JSON response & update live tile slot if configured
+      if (action.jsonPath && action.targetSlotId) {
+        try {
+          const text = (await resp.text()).slice(0, 65536);
+          const parsed = JSON.parse(text);
+          const val = extractJsonPath(parsed, action.jsonPath);
+          if (val !== undefined && val !== null) {
+            const bigText = String(typeof val === "object" ? JSON.stringify(val) : val).slice(0, 14);
+            this.externalTileStates.set("external:" + action.targetSlotId, {
+              label: action.targetSlotId.slice(0, 18),
+              color: "#16A34A",
+              bigText,
+              subText: "Updated",
+              updatedAt: Date.now()
+            });
+            this._tickLiveWidgets(true).catch(() => {});
+          }
+        } catch (_e) {
+          // Non-JSON body; still succeeded
+        }
+      }
       return { ok: true, status: resp.status };
     } catch (err) {
       return { ok: false, warning: "Webhook error: " + (err && err.message ? err.message : "request failed") };
@@ -2453,6 +2683,26 @@ class MacDeckBridgeServer {
     if (widget === "runner_tps" || widget === "runner_model" || widget === "runner_vram") {
       execFile("/usr/bin/open", [`http://127.0.0.1:${this.runnerPort}/`], () => {});
       return { ok: true, label: "Opened AI Mission Control" };
+    }
+    if (widget === "obs_status") {
+      const res = await this.addonManager.testObs();
+      await this._tickLiveWidgets(true);
+      return { ok: res.ok, label: res.ok ? `OBS: ${res.currentScene || "Connected"}` : (res.error || "OBS Offline") };
+    }
+    if (widget === "ha_entity") {
+      const eid = String(action.entityId || "").trim().toLowerCase();
+      if (!eid) return { ok: false, label: "Set Home Assistant entity ID" };
+      const domain = eid.includes(".") ? eid.split(".")[0] : "homeassistant";
+      const res = await this.addonManager.ha.callService(domain, "toggle", { entity_id: eid });
+      setTimeout(() => {
+        this.addonManager.ha.getState(eid).then(() => this._tickLiveWidgets(true)).catch(() => {});
+      }, 350);
+      return { ok: res.ok, label: res.ok ? `Toggled ${eid}` : (res.error || "HA Error") };
+    }
+    if (widget === "caffeine_status") {
+      const res = this.addonManager.caffeine.toggle();
+      await this._tickLiveWidgets(true);
+      return { ok: !res.warning, label: res.label || "Caffeine toggled" };
     }
     if (widget === "external_slot") {
       await this._tickLiveWidgets(true);
@@ -2603,6 +2853,34 @@ class MacDeckBridgeServer {
       return { nextPage: currentPage, warning: res.ok ? null : res.warning };
     }
 
+    if (action.type === "addon") {
+      const res = await this.addonManager.executeAddonAction(action, {
+        execHotkey: (hk) => this._execHotkey(hk),
+        execOpenUrl: (u) => {
+          const safeUrl = validateHttpUrl(u);
+          if (!safeUrl) return { ok: false, warning: "Invalid URL" };
+          execFile("/usr/bin/open", [safeUrl], () => {});
+          return { ok: true, label: `Opened ${new URL(safeUrl).hostname}` };
+        }
+      });
+      this.lastEvent = res.ok ? (res.label || `Addon: ${action.addonId}`) : (res.warning || res.error || "Addon failed");
+      this.onChange();
+      if (action.addonId === "obs-studio" || action.addonId === "home-assistant" || action.addonId === "mac-pro-tricks") {
+        setTimeout(() => this._tickLiveWidgets(true).catch(() => {}), 300);
+      }
+      return { nextPage: currentPage, warning: res.ok ? null : (res.warning || res.error) };
+    }
+
+    if (action.type === "slider") {
+      // Tap fallback on fixed-button clients (Echo Show 5): step volume/value by +10% wrapping at max
+      const min = action.min ?? 0;
+      const max = action.max ?? 100;
+      const cur = action.target === "mac_volume" ? this.liveState.volume : 50;
+      const next = cur + 10 > max ? min : cur + 10;
+      const res = await this._execSliderSet(action, next);
+      return { nextPage: currentPage, warning: res.ok ? null : res.warning };
+    }
+
     if (action.type === "live") {
       const res = await this._execLiveTap(action);
       this.lastEvent = res.label || "Live tile tapped";
@@ -2619,12 +2897,56 @@ class MacDeckBridgeServer {
     return { nextPage: currentPage, warning: null };
   }
 
+  async _execSliderSet(action, rawValue) {
+    if (!action || action.type !== "slider") return { ok: false, warning: "Not a slider tile" };
+    const min = action.min ?? 0;
+    const max = action.max ?? 100;
+    const clamped = Math.max(min, Math.min(max, Math.round(Number(rawValue) || 0)));
+
+    if (action.target === "mac_volume") {
+      await new Promise((resolve) => {
+        execFile(
+          "/usr/bin/osascript",
+          ["-e", `set volume output muted false\nset volume output volume ${clamped}`],
+          () => resolve()
+        );
+      });
+      this.liveState.volume = clamped;
+      this.liveState.muted = false;
+      this.lastEvent = `Volume set to ${clamped}%`;
+      this.broadcastAmbientState();
+      this._tickLiveWidgets(true).catch(() => {});
+      this.onChange();
+      return { ok: true, value: clamped };
+    }
+
+    if (action.target === "obs_volume") {
+      const res = await this.addonManager.obs.setInputVolumePercent(action.inputName || "Mic/Aux", clamped);
+      this.lastEvent = res.ok ? res.label : (res.error || "OBS slider failed");
+      this.onChange();
+      return { ok: res.ok, warning: res.error };
+    }
+
+    if (action.target === "ha_brightness") {
+      const eid = String(action.entityId || "").trim().toLowerCase();
+      if (!eid) return { ok: false, warning: "Set Home Assistant light entity ID" };
+      const res = clamped <= 0
+        ? await this.addonManager.ha.callService("light", "turn_off", { entity_id: eid })
+        : await this.addonManager.ha.callService("light", "turn_on", { entity_id: eid, brightness_pct: clamped });
+      this.lastEvent = res.ok ? `${eid} -> ${clamped}%` : (res.error || "HA dimmer failed");
+      this.onChange();
+      return { ok: res.ok, warning: res.error };
+    }
+
+    return { ok: false, warning: "Unsupported slider target" };
+  }
+
   async executeAction(btn, currentPage) {
     const action = btn.action || {};
     if (action.type === "multi" && Array.isArray(action.steps)) {
       let nextPage = currentPage;
       let warning = null;
-      const steps = action.steps.slice(0, 8);
+      const steps = action.steps.slice(0, 12);
       for (const step of steps) {
         if (!step || step.type === "multi") continue;
         const res = await this._execSingleAction(step, nextPage);
@@ -3044,6 +3366,163 @@ class MacDeckBridgeServer {
     res.end('{"error":"not_found"}');
   }
 
+  _webSecurityHeaders() {
+    return {
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+      "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+      "Cache-Control": "no-store"
+    };
+  }
+
+  _getValidWebSession(req) {
+    const cookies = parseCookies(req.headers.cookie || "");
+    const sid = cookies.macdeck_sid;
+    if (!sid || sid.length < 32 || sid.length > 128) return null;
+    const sess = this.webSessions.get(sid);
+    if (!sess) return null;
+    if (Date.now() > sess.expiresAt) {
+      this.webSessions.delete(sid);
+      return null;
+    }
+    return sess;
+  }
+
+  _serveWebAsset(res, filename, contentType) {
+    const safeName = path.basename(filename);
+    const resolved = path.resolve(this.webClientDir, safeName);
+    const rootWithSep = path.resolve(this.webClientDir) + path.sep;
+    if (!resolved.startsWith(rootWithSep) || !fs.existsSync(resolved)) {
+      res.writeHead(404, { ...this._webSecurityHeaders(), "Content-Type": "application/json" });
+      res.end('{"error":"not_found"}');
+      return;
+    }
+    try {
+      const data = fs.readFileSync(resolved);
+      res.writeHead(200, {
+        ...this._webSecurityHeaders(),
+        "Content-Type": contentType,
+        "Content-Length": String(data.length)
+      });
+      res.end(data);
+    } catch (_e) {
+      res.writeHead(500, { ...this._webSecurityHeaders(), "Content-Type": "application/json" });
+      res.end('{"error":"asset_read_failed"}');
+    }
+  }
+
+  async _handleWebAuthRequest(req, res, peerIp, reqPath) {
+    const headers = this._webSecurityHeaders();
+    if (reqPath === "/auth/session" && req.method === "GET") {
+      const sess = this._getValidWebSession(req);
+      res.writeHead(200, { ...headers, "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({
+        authenticated: Boolean(sess),
+        machineName: this.machineName,
+        deviceName: sess ? sess.deviceName : "",
+        csrfToken: sess ? sess.csrfToken : ""
+      }));
+      return;
+    }
+
+    if (reqPath === "/auth/pair" && req.method === "POST") {
+      if (!this.authLimiter.allow(peerIp)) {
+        res.writeHead(429, { ...headers, "Content-Type": "application/json" });
+        res.end('{"error":"Too many pairing attempts. Wait a minute and try again."}');
+        return;
+      }
+      let body = {};
+      try {
+        body = await this._readJsonBody(req, 4096);
+      } catch (_e) {
+        res.writeHead(400, { ...headers, "Content-Type": "application/json" });
+        res.end('{"error":"Invalid request body"}');
+        return;
+      }
+      const presentedPin = String(body.pin || "").replace(/\D/g, "");
+      const expectedPin = String(this.pairingPin || "");
+      let pinOk = false;
+      if (presentedPin.length === expectedPin.length && expectedPin.length === 6) {
+        try {
+          pinOk = crypto.timingSafeEqual(Buffer.from(presentedPin, "utf8"), Buffer.from(expectedPin, "utf8"));
+        } catch (_e) {
+          pinOk = false;
+        }
+      }
+      if (!pinOk) {
+        res.writeHead(401, { ...headers, "Content-Type": "application/json" });
+        res.end('{"error":"Incorrect 6-digit Pairing PIN"}');
+        return;
+      }
+      const sid = crypto.randomBytes(32).toString("hex");
+      const csrfToken = crypto.randomBytes(24).toString("hex");
+      const deviceName = String(body.deviceName || "Web / iPad").replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 32) || "Web / iPad";
+      this.webSessions.set(sid, {
+        sid,
+        csrfToken,
+        deviceName,
+        peerIp,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + WEB_SESSION_TTL_MS
+      });
+      // Prune oldest sessions if more than 32 exist
+      if (this.webSessions.size > 32) {
+        const oldest = this.webSessions.keys().next().value;
+        this.webSessions.delete(oldest);
+      }
+      // TODO(security): Bridge currently serves plain HTTP on private LAN; add `Secure` + `__Host-` prefix once optional local TLS/HTTPS cert mode is enabled.
+      const cookieParts = [
+        `macdeck_sid=${sid}`,
+        "HttpOnly",
+        "SameSite=Strict",
+        "Path=/",
+        `Max-Age=${Math.floor(WEB_SESSION_TTL_MS / 1000)}`
+      ];
+      if (req.socket && req.socket.encrypted) cookieParts.push("Secure");
+      res.writeHead(200, {
+        ...headers,
+        "Content-Type": "application/json; charset=utf-8",
+        "Set-Cookie": cookieParts.join("; ")
+      });
+      res.end(JSON.stringify({ ok: true, csrfToken, machineName: this.machineName }));
+      this.lastEvent = `Paired Web/iPad device: ${deviceName}`;
+      this.onChange();
+      return;
+    }
+
+    if (reqPath === "/auth/logout" && req.method === "POST") {
+      const sess = this._getValidWebSession(req);
+      if (sess) {
+        const presentedCsrf = String(req.headers["x-csrf-token"] || "");
+        let csrfOk = false;
+        if (presentedCsrf.length === sess.csrfToken.length && presentedCsrf.length > 0) {
+          try {
+            csrfOk = crypto.timingSafeEqual(Buffer.from(presentedCsrf, "utf8"), Buffer.from(sess.csrfToken, "utf8"));
+          } catch (_e) {
+            csrfOk = false;
+          }
+        }
+        if (!csrfOk) {
+          res.writeHead(403, { ...headers, "Content-Type": "application/json" });
+          res.end('{"error":"Invalid CSRF token"}');
+          return;
+        }
+        this.webSessions.delete(sess.sid);
+      }
+      res.writeHead(200, {
+        ...headers,
+        "Content-Type": "application/json",
+        "Set-Cookie": "macdeck_sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"
+      });
+      res.end('{"ok":true}');
+      return;
+    }
+
+    res.writeHead(405, { ...headers, "Content-Type": "application/json" });
+    res.end('{"error":"method_not_allowed"}');
+  }
+
   _handleHttpRequest(req, res) {
     const peerIp = this._normalizeIp(req.socket.remoteAddress || "");
     const origin = req.headers.origin;
@@ -3075,9 +3554,40 @@ class MacDeckBridgeServer {
       res.end();
       return;
     }
+    if (reqPath === "/auth/session" || reqPath === "/auth/pair" || reqPath === "/auth/logout") {
+      this._handleWebAuthRequest(req, res, peerIp, reqPath).catch(() => {
+        if (!res.headersSent) {
+          res.writeHead(500, { ...this._webSecurityHeaders(), "Content-Type": "application/json" });
+          res.end('{"error":"internal_error"}');
+        }
+      });
+      return;
+    }
     if (req.method !== "GET") {
       res.writeHead(405, { ...secHeaders, "Content-Type": "application/json" });
       res.end('{"error":"method_not_allowed"}');
+      return;
+    }
+
+    // Built-in Zero-Dependency Web / PWA Touch Client (iPad, iPhone, Tablet, Any Browser)
+    if (reqPath === "/" || reqPath === "/index.html") {
+      this._serveWebAsset(res, "index.html", "text/html; charset=utf-8");
+      return;
+    }
+    if (reqPath === "/web/web-deck.css") {
+      this._serveWebAsset(res, "web-deck.css", "text/css; charset=utf-8");
+      return;
+    }
+    if (reqPath === "/web/web-deck.js") {
+      this._serveWebAsset(res, "web-deck.js", "application/javascript; charset=utf-8");
+      return;
+    }
+    if (reqPath === "/web/icon.svg") {
+      this._serveWebAsset(res, "icon.svg", "image/svg+xml");
+      return;
+    }
+    if (reqPath === "/manifest.webmanifest") {
+      this._serveWebAsset(res, "manifest.webmanifest", "application/manifest+json; charset=utf-8");
       return;
     }
 
@@ -3131,6 +3641,16 @@ class MacDeckBridgeServer {
       socket.destroy();
       return;
     }
+    const reqPath = (req.url || "/").split("?")[0];
+    let webSession = null;
+    if (reqPath === "/ws") {
+      webSession = this._getValidWebSession(req);
+      if (!webSession) {
+        socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+    }
     const wsKey = req.headers["sec-websocket-key"];
     if (!wsKey || typeof wsKey !== "string") {
       socket.write("HTTP/1.1 400 Bad Request\r\n\r\n");
@@ -3146,8 +3666,15 @@ class MacDeckBridgeServer {
       `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
     );
 
-    // Start connected Echo Show 5 / touch deck clients on the Pages Home Hub (__pages__)
-    const client = { peerIp, socket, currentPage: PAGES_MENU_ID, authenticated: false };
+    // Start connected Echo Show 5 / Web / touch deck clients on the Pages Home Hub (__pages__)
+    const client = {
+      peerIp,
+      socket,
+      currentPage: PAGES_MENU_ID,
+      authenticated: Boolean(webSession),
+      deviceName: webSession ? webSession.deviceName : "",
+      deviceType: webSession ? "web_pwa" : "android"
+    };
     let buffer = Buffer.alloc(0);
 
     const processFrames = () => {
@@ -3211,12 +3738,18 @@ class MacDeckBridgeServer {
         const method = String(msg.Method || "");
         if (method === "CONNECTED") {
           const clientId = String(msg["Client-Id"] || "").trim();
-          if (!this._authorizeClient(peerIp, clientId, msg.Token)) {
+          if (!client.authenticated && !this._authorizeClient(peerIp, clientId, msg.Token)) {
             socket.write(buildWsFrame(0x8, Buffer.from([0x03, 0xf0])));
             socket.end();
             return;
           }
           client.authenticated = true;
+          if (typeof msg.DeviceName === "string" && msg.DeviceName.trim()) {
+            client.deviceName = msg.DeviceName.replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 32);
+          }
+          if (typeof msg.DeviceType === "string" && msg.DeviceType.trim()) {
+            client.deviceType = msg.DeviceType.replace(/[^a-z0-9_-]/gi, "").slice(0, 24);
+          }
           this.activeClients.add(client);
           this._sendWsJson(socket, this._buildConfigMessage(client.currentPage));
           const voiceSnap = this.getVoiceSnapshot ? this.getVoiceSnapshot() : null;
@@ -3260,9 +3793,43 @@ class MacDeckBridgeServer {
             }
           }
         } else if (method === "BUTTON_LONG_PRESS") {
-          client.currentPage = client.currentPage === PAGES_MENU_ID ? this.config.default_page : PAGES_MENU_ID;
-          this._sendWsJson(socket, this._buildButtonsMessage(client.currentPage));
-          this.onChange();
+          const parts = String(msg.Message || "").split("_");
+          let handledSecondary = false;
+          if (parts.length === 2 && /^\d+$/.test(parts[0]) && /^\d+$/.test(parts[1])) {
+            const btn = this.findButton(client.currentPage, Number(parts[0]), Number(parts[1]));
+            if (btn && btn.longPressAction) {
+              handledSecondary = true;
+              const prevPage = client.currentPage;
+              this._execSingleAction(btn.longPressAction, prevPage).then(({ nextPage, warning }) => {
+                if (nextPage && nextPage !== client.currentPage) {
+                  client.currentPage = nextPage;
+                  this._sendWsJson(socket, this._buildButtonsMessage(client.currentPage));
+                }
+                this._sendWsJson(socket, {
+                  Method: "TOAST",
+                  Message: String(warning || this.lastEvent || "Hold action triggered").slice(0, 120),
+                  IsError: Boolean(warning)
+                });
+              }).catch(() => {});
+            }
+          }
+          if (!handledSecondary) {
+            client.currentPage = client.currentPage === PAGES_MENU_ID ? this.config.default_page : PAGES_MENU_ID;
+            this._sendWsJson(socket, this._buildButtonsMessage(client.currentPage));
+            this.onChange();
+          }
+        } else if (method === "SLIDER_SET") {
+          const r = Number.parseInt(msg.Row, 10);
+          const c = Number.parseInt(msg.Col, 10);
+          const val = Number(msg.Value);
+          if (Number.isInteger(r) && Number.isInteger(c) && Number.isFinite(val)) {
+            const btn = this.findButton(client.currentPage, r, c);
+            if (btn && btn.action && btn.action.type === "slider") {
+              this._execSliderSet(btn.action, val).catch(() => {});
+            }
+          }
+        } else if (method === "VOICE_STOP") {
+          this.onVoiceStopSpeaking();
         } else if (method === "PAGE_NEXT" || method === "PAGE_PREV") {
           const pageNames = Object.keys(this.config.pages || {});
           if (pageNames.length > 1) {
@@ -3275,8 +3842,8 @@ class MacDeckBridgeServer {
             this.onChange();
           }
         } else if (method === "SET_PAGE") {
-          const target = String(msg.Message || "").trim();
-          if (target === PAGES_MENU_ID || this.config.pages[target]) {
+          const target = String(msg.Page || msg.Message || "").trim();
+          if (target === PAGES_MENU_ID || target === STATUS_PAGE_ID || this.config.pages[target]) {
             client.currentPage = target;
             this._sendWsJson(socket, this._buildButtonsMessage(client.currentPage));
             this.lastEvent = target === PAGES_MENU_ID ? "Opened All Pages" : `Switched page -> ${target}`;
@@ -3636,6 +4203,9 @@ class MacDeckBridgeServer {
   async stop() {
     this._stopWatchers();
     this._stopBonjour();
+    if (this.addonManager) {
+      this.addonManager.stop();
+    }
     if (this._extPushTimer) {
       clearTimeout(this._extPushTimer);
       this._extPushTimer = null;
@@ -3675,5 +4245,7 @@ module.exports = {
   listMacShortcuts,
   resolveAppPath,
   validateAndNormalizeConfig,
-  validateHttpUrl
+  validateHttpUrl,
+  extractJsonPath,
+  parseCookies
 };

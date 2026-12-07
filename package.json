@@ -1,8 +1,8 @@
 {
   "name": "mac-deck-studio",
   "productName": "Mac Deck Studio",
-  "version": "2.2.2",
-  "description": "Free, open-source native macOS visual deck studio, bridge, and native Android touch & voice suite — Created by Patrick Matthews at Affinity Smart AI (ASAI)",
+  "version": "2.3.0",
+  "description": "Free, open-source macOS Stream Deck studio (Electron + native AppKit/CoreLocation helpers), Addon Pack engine (Adobe, OBS v5, Home Assistant, OSC, macOS Pro Tricks), built-in iPad/Browser Web PWA client, and native Android touch & voice suite — Created by Patrick Matthews at Affinity Smart AI (ASAI)",
   "author": "Patrick Matthews (Affinity Smart AI - https://affinitysmartai.co.uk)",
   "homepage": "https://affinitysmartai.co.uk",
   "repository": {
@@ -13,6 +13,7 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
+    "test": "node --test test/*.test.js",
     "build": "electron-builder --mac dir",
     "build:dmg": "electron-builder --mac dmg --x64 --arm64"
   },

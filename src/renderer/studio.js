@@ -27,6 +27,10 @@
     hotkeyPresets: [],
     liveWidgets: [],
     symbols: [],
+    addons: [],
+    addonSettings: null,
+    webPairing: null,
+    lastStatus: null,
     currentPage: "home",
     selected: { row: 0, col: 0 },
     dirty: false,
@@ -49,7 +53,57 @@
     btnUpdateAvailable: document.getElementById("btnUpdateAvailable"),
     lastEvent: document.getElementById("lastEvent"),
     btnVoice: document.getElementById("btnVoice"),
+    btnAddons: document.getElementById("btnAddons"),
+    btnQrPair: document.getElementById("btnQrPair"),
     btnAiMission: document.getElementById("btnAiMission"),
+    panelAddon: document.getElementById("panelAddon"),
+    addonSelect: document.getElementById("addonSelect"),
+    addonActionSelect: document.getElementById("addonActionSelect"),
+    addonParamsWrap: document.getElementById("addonParamsWrap"),
+    btnOpenAddonsFromInspector: document.getElementById("btnOpenAddonsFromInspector"),
+    panelSlider: document.getElementById("panelSlider"),
+    sliderTargetSelect: document.getElementById("sliderTargetSelect"),
+    sliderTargetExtraWrap: document.getElementById("sliderTargetExtraWrap"),
+    sliderTargetExtraLabel: document.getElementById("sliderTargetExtraLabel"),
+    sliderTargetExtraInput: document.getElementById("sliderTargetExtraInput"),
+    webhookJsonPathInput: document.getElementById("webhookJsonPathInput"),
+    webhookTargetSlotInput: document.getElementById("webhookTargetSlotInput"),
+    liveHaEntityWrap: document.getElementById("liveHaEntityWrap"),
+    liveHaEntityInput: document.getElementById("liveHaEntityInput"),
+    tileColSpan2: document.getElementById("tileColSpan2"),
+    tileConfirm: document.getElementById("tileConfirm"),
+    addonsBackdrop: document.getElementById("addonsBackdrop"),
+    addonsModalTabs: document.getElementById("addonsModalTabs"),
+    addonsTabCatalog: document.getElementById("addonsTabCatalog"),
+    addonsTabObs: document.getElementById("addonsTabObs"),
+    addonsTabHa: document.getElementById("addonsTabHa"),
+    btnCloseAddons: document.getElementById("btnCloseAddons"),
+    btnDismissAddons: document.getElementById("btnDismissAddons"),
+    btnImportAddonPack: document.getElementById("btnImportAddonPack"),
+    addonsCatalogGrid: document.getElementById("addonsCatalogGrid"),
+    obsEnabledInput: document.getElementById("obsEnabledInput"),
+    obsHostInput: document.getElementById("obsHostInput"),
+    obsPortInput: document.getElementById("obsPortInput"),
+    obsPasswordInput: document.getElementById("obsPasswordInput"),
+    btnSaveObs: document.getElementById("btnSaveObs"),
+    btnTestObs: document.getElementById("btnTestObs"),
+    obsTestOutput: document.getElementById("obsTestOutput"),
+    haEnabledInput: document.getElementById("haEnabledInput"),
+    haUrlInput: document.getElementById("haUrlInput"),
+    haTokenInput: document.getElementById("haTokenInput"),
+    btnSaveHa: document.getElementById("btnSaveHa"),
+    btnTestHa: document.getElementById("btnTestHa"),
+    btnRefreshAudioDevices: document.getElementById("btnRefreshAudioDevices"),
+    haTestOutput: document.getElementById("haTestOutput"),
+    qrBackdrop: document.getElementById("qrBackdrop"),
+    btnCloseQr: document.getElementById("btnCloseQr"),
+    btnDismissQr: document.getElementById("btnDismissQr"),
+    qrSvgWrap: document.getElementById("qrSvgWrap"),
+    qrUrlText: document.getElementById("qrUrlText"),
+    qrPinText: document.getElementById("qrPinText"),
+    btnQrCopyUrl: document.getElementById("btnQrCopyUrl"),
+    btnQrRotatePin: document.getElementById("btnQrRotatePin"),
+    qrDevicesList: document.getElementById("qrDevicesList"),
     aiDot: document.getElementById("aiDot"),
     aiBtnLabel: document.getElementById("aiBtnLabel"),
     aiBackdrop: document.getElementById("aiBackdrop"),
@@ -406,6 +460,25 @@
         symbol: "paperplane.fill",
         action: { type: "webhook", url: "https://", method: "POST", body: "" }
       };
+    } else if (defaultType === "addon") {
+      const firstAddon = state.addons[0] || { id: "adobe-photoshop", color: "#001E36", symbol: "paintbrush.fill", actions: [{ id: "new_layer", label: "New Layer" }] };
+      const firstAct = (firstAddon.actions && firstAddon.actions[0]) || { id: "new_layer", label: "Addon", color: firstAddon.color, symbol: firstAddon.symbol };
+      btn = {
+        row, col,
+        label: (firstAct.label || firstAddon.name || "Addon").slice(0, 24),
+        color: firstAct.color || firstAddon.color || "#4F46E5",
+        symbol: firstAct.symbol || firstAddon.symbol || "puzzlepiece.extension.fill",
+        action: { type: "addon", addonId: firstAddon.id, actionId: firstAct.id, params: {} }
+      };
+    } else if (defaultType === "slider") {
+      btn = {
+        row, col,
+        label: "Volume",
+        color: "#16A34A",
+        symbol: "slider.horizontal.3",
+        colSpan: col + 1 < state.config.grid.columns && !findButton(row, col + 1) ? 2 : 1,
+        action: { type: "slider", target: "mac_volume", min: 0, max: 100 }
+      };
     } else if (defaultType === "live") {
       const w = state.liveWidgets[0] || { widget: "clock", label: "Clock", color: "#1E293B", symbol: "clock.fill" };
       btn = {
@@ -439,6 +512,10 @@
 
   function applyStatus(s) {
     if (!s) return;
+    state.lastStatus = s;
+    if (els.qrBackdrop && !els.qrBackdrop.classList.contains("hidden")) {
+      renderQrDevices();
+    }
     if (s.deckTheme) applyDeckTheme(s.deckTheme);
     const usbTag = s.usbDirectMode && s.usbDevices && s.usbDevices.length > 0
       ? " · USB Ready (127.0.0.1:" + s.bridgePort + ")"
@@ -971,19 +1048,31 @@
     els.deckGrid.replaceChildren();
     const rows = state.config.grid.rows;
     const cols = state.config.grid.columns;
-    els.deckGrid.style.gridTemplateColumns = "repeat(" + cols + ", 1fr)";
-    els.deckGrid.style.gridTemplateRows = "repeat(" + rows + ", 1fr)";
+    els.deckGrid.style.gridTemplateColumns = "repeat(" + cols + ", minmax(0, 1fr))";
+    els.deckGrid.style.gridTemplateRows = "repeat(" + rows + ", minmax(0, 1fr))";
     if (els.echoBezel) {
       const ratio = Math.max(1.25, Math.min(2.15, (cols / rows) * 1.04));
       els.echoBezel.style.aspectRatio = ratio.toFixed(3);
     }
 
+    const covered = new Set();
+    for (const b of getPageButtons(state.currentPage)) {
+      if (b.colSpan === 2 && b.col + 1 < cols) {
+        covered.add(b.row + ":" + (b.col + 1));
+      }
+    }
+
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
+        if (covered.has(r + ":" + c)) continue;
         const btn = findButton(r, c);
         const tile = document.createElement("button");
         tile.type = "button";
         tile.className = "deck-tile" + (btn ? "" : " empty");
+        if (btn && btn.colSpan === 2 && c + 1 < cols) {
+          tile.classList.add("span-2");
+          tile.style.gridColumn = "span 2";
+        }
         if (state.selected.row === r && state.selected.col === c) {
           tile.classList.add("selected");
         }
@@ -993,7 +1082,21 @@
         if (btn) {
           const previewKey = state.currentPage + ":" + r + ":" + c;
           const b64 = state.previews[previewKey];
-          if (b64 && !state.dirtySlots.has(previewKey)) {
+          if (btn.action && btn.action.type === "slider") {
+            const fallback = document.createElement("div");
+            fallback.className = "tile-fallback slider-preview";
+            fallback.style.backgroundColor = btn.color || "#16A34A";
+            const nameSpan = document.createElement("span");
+            nameSpan.textContent = (btn.label || "Slider") + " 62%";
+            const bar = document.createElement("div");
+            bar.className = "slider-preview-bar";
+            const fill = document.createElement("div");
+            fill.className = "slider-preview-fill";
+            bar.appendChild(fill);
+            fallback.appendChild(nameSpan);
+            fallback.appendChild(bar);
+            tile.appendChild(fallback);
+          } else if (b64 && !state.dirtySlots.has(previewKey)) {
             const img = document.createElement("img");
             img.className = "tile-img";
             img.alt = btn.label;
@@ -1518,6 +1621,80 @@
     }
   }
 
+  function renderAddonInspector(btn) {
+    if (!els.addonSelect || !els.addonActionSelect || !els.addonParamsWrap) return;
+    const addons = state.addons || [];
+    const curAddonId = (btn && btn.action && btn.action.type === "addon" && btn.action.addonId) || (addons[0] && addons[0].id) || "";
+    const selectedAddon = addons.find((a) => a.id === curAddonId) || addons[0] || null;
+
+    els.addonSelect.replaceChildren();
+    for (const a of addons) {
+      const opt = document.createElement("option");
+      opt.value = a.id;
+      opt.textContent = a.name + " (" + a.category + ")";
+      if (selectedAddon && a.id === selectedAddon.id) opt.selected = true;
+      els.addonSelect.appendChild(opt);
+    }
+
+    els.addonActionSelect.replaceChildren();
+    const actions = (selectedAddon && selectedAddon.actions) || [];
+    const curActionId = (btn && btn.action && btn.action.type === "addon" && btn.action.actionId) || (actions[0] && actions[0].id) || "";
+    const selectedAct = actions.find((act) => act.id === curActionId) || actions[0] || null;
+
+    for (const act of actions) {
+      const opt = document.createElement("option");
+      opt.value = act.id;
+      opt.textContent = act.label;
+      if (selectedAct && act.id === selectedAct.id) opt.selected = true;
+      els.addonActionSelect.appendChild(opt);
+    }
+
+    els.addonParamsWrap.replaceChildren();
+    const paramFields = (selectedAct && selectedAct.paramFields) || [];
+    const curParams = (btn && btn.action && btn.action.params) || {};
+    for (const pf of paramFields) {
+      const wrap = document.createElement("div");
+      wrap.className = "field-group";
+      const lbl = document.createElement("label");
+      lbl.className = "field-label";
+      lbl.textContent = pf.label;
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.className = "input";
+      inp.placeholder = pf.placeholder || "";
+      inp.value = curParams[pf.key] !== undefined ? String(curParams[pf.key]) : "";
+      inp.addEventListener("input", () => {
+        const targetBtn = ensureButtonForSelected("addon");
+        if (targetBtn.action.type !== "addon") return;
+        targetBtn.action.params = targetBtn.action.params || {};
+        targetBtn.action.params[pf.key] = inp.value;
+        setDirty(true);
+      });
+      wrap.appendChild(lbl);
+      wrap.appendChild(inp);
+      els.addonParamsWrap.appendChild(wrap);
+    }
+  }
+
+  function renderSliderInspector(btn) {
+    if (!els.sliderTargetSelect || !els.sliderTargetExtraWrap) return;
+    const target = (btn && btn.action && btn.action.type === "slider" && btn.action.target) || "mac_volume";
+    els.sliderTargetSelect.value = target;
+    if (target === "obs_volume") {
+      els.sliderTargetExtraWrap.classList.remove("hidden");
+      els.sliderTargetExtraLabel.textContent = "OBS Audio Input Name";
+      els.sliderTargetExtraInput.placeholder = "Mic/Aux";
+      els.sliderTargetExtraInput.value = (btn && btn.action && btn.action.inputName) || "Mic/Aux";
+    } else if (target === "ha_brightness") {
+      els.sliderTargetExtraWrap.classList.remove("hidden");
+      els.sliderTargetExtraLabel.textContent = "Home Assistant Light Entity ID";
+      els.sliderTargetExtraInput.placeholder = "light.desk_lamp";
+      els.sliderTargetExtraInput.value = (btn && btn.action && btn.action.entityId) || "";
+    } else {
+      els.sliderTargetExtraWrap.classList.add("hidden");
+    }
+  }
+
   function renderInspector() {
     stopHotkeyRecording();
     const { row, col } = state.selected;
@@ -1540,12 +1717,23 @@
     els.panelShortcut.classList.toggle("hidden", activeType !== "shortcut");
     els.panelMulti.classList.toggle("hidden", activeType !== "multi");
     els.panelWebhook.classList.toggle("hidden", activeType !== "webhook");
+    if (els.panelAddon) els.panelAddon.classList.toggle("hidden", activeType !== "addon");
+    if (els.panelSlider) els.panelSlider.classList.toggle("hidden", activeType !== "slider");
     els.panelLive.classList.toggle("hidden", activeType !== "live");
     els.panelPage.classList.toggle("hidden", activeType !== "page");
-    els.panelCustomIcon.classList.toggle("hidden", !btn || activeType === "live");
-    els.panelSymbol.classList.toggle("hidden", activeType === "open_app" || activeType === "live" || Boolean(btn && btn.customIcon));
+    els.panelCustomIcon.classList.toggle("hidden", !btn || activeType === "live" || activeType === "slider");
+    els.panelSymbol.classList.toggle("hidden", activeType === "open_app" || activeType === "live" || activeType === "slider" || Boolean(btn && btn.customIcon));
 
     els.labelInput.value = btn ? (btn.label || "") : "";
+    if (els.tileColSpan2) {
+      const canSpan = Boolean(btn) && (col + 1 < state.config.grid.columns) && (!findButton(row, col + 1) || btn.colSpan === 2);
+      els.tileColSpan2.disabled = !canSpan;
+      els.tileColSpan2.checked = Boolean(btn && btn.colSpan === 2);
+    }
+    if (els.tileConfirm) {
+      els.tileConfirm.disabled = !btn;
+      els.tileConfirm.checked = Boolean(btn && btn.confirm);
+    }
     const color = btn ? (btn.color || "#2B2D42") : "#1A73E8";
     els.colorPicker.value = color;
     els.colorHexValue.textContent = color.toUpperCase();
@@ -1586,7 +1774,14 @@
       els.webhookUrlInput.value = btn && btn.action.type === "webhook" ? (btn.action.url || "") : "";
       els.webhookBodyInput.value = btn && btn.action.type === "webhook" ? (btn.action.body || "") : "";
       els.webhookBodyWrap.classList.toggle("hidden", m === "GET");
+      if (els.webhookJsonPathInput) els.webhookJsonPathInput.value = (btn && btn.action.jsonPath) || "";
+      if (els.webhookTargetSlotInput) els.webhookTargetSlotInput.value = (btn && btn.action.targetSlotId) || "";
       renderSymbolGrid(btn ? btn.symbol : "paperplane.fill");
+    } else if (activeType === "addon") {
+      renderAddonInspector(btn);
+      renderSymbolGrid(btn ? btn.symbol : "puzzlepiece.extension.fill");
+    } else if (activeType === "slider") {
+      renderSliderInspector(btn);
     } else if (activeType === "live") {
       const liveWidget = btn && btn.action.type === "live" ? btn.action.widget : "clock";
       renderLiveWidgetPicker(liveWidget);
@@ -1594,6 +1789,11 @@
         const isExt = liveWidget === "external_slot";
         els.liveSlotIdWrap.classList.toggle("hidden", !isExt);
         els.liveSlotIdInput.value = isExt && btn && btn.action.slotId ? btn.action.slotId : "";
+      }
+      if (els.liveHaEntityWrap && els.liveHaEntityInput) {
+        const isHa = liveWidget === "ha_entity";
+        els.liveHaEntityWrap.classList.toggle("hidden", !isHa);
+        els.liveHaEntityInput.value = isHa && btn && btn.action.entityId ? btn.action.entityId : "";
       }
     } else if (activeType === "page") {
       renderTargetPageOptions(btn && btn.action.type === "page" ? btn.action.page : "__pages__");
@@ -1874,6 +2074,21 @@
             delete existing.app;
             existing.symbol = "paperplane.fill";
             existing.action = { type: "webhook", url: "https://", method: "POST", body: "" };
+          } else if (type === "addon") {
+            delete existing.app;
+            const firstAddon = state.addons[0] || { id: "adobe-photoshop", actions: [{ id: "new_layer", label: "New Layer", color: "#001E36", symbol: "paintbrush.fill" }] };
+            const firstAct = firstAddon.actions[0];
+            existing.label = (firstAct.label || "Addon").slice(0, 24);
+            existing.color = firstAct.color || firstAddon.color || "#4F46E5";
+            existing.symbol = firstAct.symbol || firstAddon.symbol || "puzzlepiece.extension.fill";
+            existing.action = { type: "addon", addonId: firstAddon.id, actionId: firstAct.id, params: {} };
+          } else if (type === "slider") {
+            delete existing.app;
+            delete existing.customIcon;
+            existing.label = "Volume";
+            existing.color = "#16A34A";
+            existing.symbol = "slider.horizontal.3";
+            existing.action = { type: "slider", target: "mac_volume", min: 0, max: 100 };
           } else if (type === "live") {
             delete existing.app;
             delete existing.customIcon;
@@ -2033,18 +2248,56 @@
       const btn = ensureButtonForSelected("webhook");
       const method = els.webhookMethodSelect.value === "GET" ? "GET" : "POST";
       els.webhookBodyWrap.classList.toggle("hidden", method === "GET");
-      btn.action = {
+      const nextAct = {
         type: "webhook",
         url: els.webhookUrlInput.value.trim(),
         method,
         body: method === "POST" ? els.webhookBodyInput.value : ""
       };
+      const jp = els.webhookJsonPathInput ? els.webhookJsonPathInput.value.trim() : "";
+      const slot = els.webhookTargetSlotInput ? els.webhookTargetSlotInput.value.trim() : "";
+      if (jp) nextAct.jsonPath = jp;
+      if (slot) nextAct.targetSlotId = slot;
+      btn.action = nextAct;
       setDirty(true);
     }
 
     els.webhookMethodSelect.addEventListener("change", syncWebhookFromInputs);
     els.webhookUrlInput.addEventListener("input", syncWebhookFromInputs);
     els.webhookBodyInput.addEventListener("input", syncWebhookFromInputs);
+    if (els.webhookJsonPathInput) els.webhookJsonPathInput.addEventListener("input", syncWebhookFromInputs);
+    if (els.webhookTargetSlotInput) els.webhookTargetSlotInput.addEventListener("input", syncWebhookFromInputs);
+
+    if (els.liveHaEntityInput) {
+      els.liveHaEntityInput.addEventListener("input", () => {
+        const btn = findButton(state.selected.row, state.selected.col);
+        if (!btn || !btn.action || btn.action.type !== "live" || btn.action.widget !== "ha_entity") return;
+        btn.action.entityId = els.liveHaEntityInput.value.trim().toLowerCase().slice(0, 96);
+        setDirty(true);
+      });
+    }
+
+    if (els.tileColSpan2) {
+      els.tileColSpan2.addEventListener("change", () => {
+        const btn = findButton(state.selected.row, state.selected.col);
+        if (!btn) return;
+        if (els.tileColSpan2.checked) btn.colSpan = 2;
+        else delete btn.colSpan;
+        setDirty(true);
+        renderDeckGrid();
+        renderInspector();
+      });
+    }
+
+    if (els.tileConfirm) {
+      els.tileConfirm.addEventListener("change", () => {
+        const btn = findButton(state.selected.row, state.selected.col);
+        if (!btn) return;
+        if (els.tileConfirm.checked) btn.confirm = true;
+        else delete btn.confirm;
+        setDirty(true);
+      });
+    }
 
     if (els.liveSlotIdInput) {
       els.liveSlotIdInput.addEventListener("input", () => {
@@ -2981,11 +3234,428 @@
     }, 4500);
   }
 
+  function renderQrSvg(qr) {
+    if (!els.qrSvgWrap) return;
+    els.qrSvgWrap.replaceChildren();
+    if (!qr || !Array.isArray(qr.modules) || !qr.size) return;
+    const ns = "http://www.w3.org/2000/svg";
+    const quiet = 2;
+    const total = qr.size + quiet * 2;
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 " + total + " " + total);
+    svg.setAttribute("shape-rendering", "crispEdges");
+    const bg = document.createElementNS(ns, "rect");
+    bg.setAttribute("width", String(total));
+    bg.setAttribute("height", String(total));
+    bg.setAttribute("fill", "#ffffff");
+    svg.appendChild(bg);
+    for (let r = 0; r < qr.size; r++) {
+      for (let c = 0; c < qr.size; c++) {
+        if (!qr.modules[r][c]) continue;
+        const rect = document.createElementNS(ns, "rect");
+        rect.setAttribute("x", String(c + quiet));
+        rect.setAttribute("y", String(r + quiet));
+        rect.setAttribute("width", "1");
+        rect.setAttribute("height", "1");
+        rect.setAttribute("fill", "#0b0f19");
+        svg.appendChild(rect);
+      }
+    }
+    els.qrSvgWrap.appendChild(svg);
+  }
+
+  function renderQrDevices() {
+    if (!els.qrDevicesList) return;
+    els.qrDevicesList.replaceChildren();
+    const list = (state.lastStatus && state.lastStatus.connectedClients) || [];
+    if (list.length === 0) {
+      els.qrDevicesList.textContent = "No touch devices connected yet. Scan the QR code on your iPad or phone.";
+      return;
+    }
+    for (const c of list) {
+      const row = document.createElement("div");
+      row.className = "qr-device-row";
+      const left = document.createElement("strong");
+      left.textContent = (c.name || "Touch Device") + " (" + (c.type || "client") + ")";
+      const right = document.createElement("span");
+      right.textContent = (c.via === "USB" ? "USB Direct" : c.ip) + " · " + (c.page === "__pages__" ? "Pages" : c.page);
+      row.appendChild(left);
+      row.appendChild(right);
+      els.qrDevicesList.appendChild(row);
+    }
+  }
+
+  async function openQrModal() {
+    if (!els.qrBackdrop) return;
+    try {
+      const info = await api.getWebPairingInfo();
+      state.webPairing = info;
+      els.qrUrlText.textContent = info.url || "";
+      els.qrPinText.textContent = info.pin || "------";
+      renderQrSvg(info.qr);
+      renderQrDevices();
+      els.qrBackdrop.classList.remove("hidden");
+    } catch (err) {
+      showToast(err.message || "Could not load QR pairing info", true);
+    }
+  }
+
+  function renderAddonsCatalog() {
+    if (!els.addonsCatalogGrid) return;
+    els.addonsCatalogGrid.replaceChildren();
+    for (const addon of state.addons || []) {
+      const card = document.createElement("div");
+      card.className = "addon-card";
+
+      const head = document.createElement("div");
+      head.className = "addon-card-head";
+      const title = document.createElement("span");
+      title.className = "addon-card-title";
+      title.textContent = addon.name;
+      const pill = document.createElement("span");
+      pill.className = "addon-cat-pill";
+      pill.textContent = addon.category || "Pack";
+      head.appendChild(title);
+      head.appendChild(pill);
+
+      const desc = document.createElement("div");
+      desc.className = "addon-card-desc";
+      desc.textContent = addon.description || "";
+
+      const meta = document.createElement("div");
+      meta.className = "addon-card-meta";
+      const actCount = Array.isArray(addon.actions) ? addon.actions.length : 0;
+      const autoApps = Array.isArray(addon.autoSwitchApps) && addon.autoSwitchApps.length
+        ? " · Auto-switch: " + addon.autoSwitchApps[0]
+        : "";
+      meta.textContent = actCount + " action" + (actCount === 1 ? "" : "s") + " · by " + (addon.author || "ASAI") + autoApps;
+
+      const actionsRow = document.createElement("div");
+      actionsRow.className = "addon-card-actions";
+
+      const btnInstall = document.createElement("button");
+      btnInstall.type = "button";
+      btnInstall.className = "btn btn-primary btn-sm";
+      btnInstall.textContent = "+ Add Page Pack";
+      btnInstall.addEventListener("click", async () => {
+        try {
+          const res = await api.installAddonPage(addon.id);
+          state.config = res.config;
+          state.previews = res.previews || {};
+          state.currentPage = res.installedPage || state.currentPage;
+          setDirty(false);
+          renderAll();
+          els.addonsBackdrop.classList.add("hidden");
+          showToast("Installed '" + addon.name + "' onto page '" + state.currentPage + "'!");
+        } catch (err) {
+          showToast(err.message || "Could not install page pack", true);
+        }
+      });
+      actionsRow.appendChild(btnInstall);
+
+      const btnExport = document.createElement("button");
+      btnExport.type = "button";
+      btnExport.className = "btn btn-secondary btn-sm";
+      btnExport.textContent = "Export";
+      btnExport.addEventListener("click", async () => {
+        try {
+          const res = await api.exportAddonPack(addon.id);
+          if (res && !res.canceled) showToast("Exported " + addon.id + ".addon.json");
+        } catch (err) {
+          showToast(err.message || "Export failed", true);
+        }
+      });
+      actionsRow.appendChild(btnExport);
+
+      if (!addon.builtIn) {
+        const btnDel = document.createElement("button");
+        btnDel.type = "button";
+        btnDel.className = "btn btn-danger-ghost btn-sm";
+        btnDel.textContent = "Remove";
+        btnDel.addEventListener("click", async () => {
+          try {
+            const res = await api.deleteUserAddon(addon.id);
+            state.addons = res.addons || state.addons;
+            renderAddonsCatalog();
+            renderInspector();
+            showToast("Removed community addon " + addon.name);
+          } catch (err) {
+            showToast(err.message || "Delete failed", true);
+          }
+        });
+        actionsRow.appendChild(btnDel);
+      }
+
+      card.appendChild(head);
+      card.appendChild(desc);
+      card.appendChild(meta);
+      card.appendChild(actionsRow);
+      els.addonsCatalogGrid.appendChild(card);
+    }
+  }
+
+  async function openAddonsModal() {
+    if (!els.addonsBackdrop) return;
+    try {
+      const [addons, settings] = await Promise.all([
+        api.listAddons(),
+        api.getAddonSettings()
+      ]);
+      state.addons = addons || [];
+      state.addonSettings = settings;
+      renderAddonsCatalog();
+      if (settings && settings.obs) {
+        els.obsEnabledInput.checked = Boolean(settings.obs.enabled);
+        els.obsHostInput.value = settings.obs.host || "127.0.0.1";
+        els.obsPortInput.value = settings.obs.port || 4455;
+        els.obsPasswordInput.value = "";
+        els.obsPasswordInput.placeholder = settings.obs.hasPassword ? "Saved (leave blank to keep)" : "Optional OBS WebSocket password";
+      }
+      if (settings && settings.homeAssistant) {
+        els.haEnabledInput.checked = Boolean(settings.homeAssistant.enabled);
+        els.haUrlInput.value = settings.homeAssistant.baseUrl || "";
+        els.haTokenInput.value = "";
+        els.haTokenInput.placeholder = settings.homeAssistant.hasToken ? "Saved (leave blank to keep)" : "Paste Home Assistant Long-Lived Access Token";
+      }
+      els.addonsBackdrop.classList.remove("hidden");
+    } catch (err) {
+      showToast(err.message || "Could not open Addons manager", true);
+    }
+  }
+
+  function wireAddonsAndQrEvents() {
+    if (els.btnAddons) els.btnAddons.addEventListener("click", openAddonsModal);
+    if (els.btnOpenAddonsFromInspector) els.btnOpenAddonsFromInspector.addEventListener("click", openAddonsModal);
+    if (els.btnCloseAddons) els.btnCloseAddons.addEventListener("click", () => els.addonsBackdrop.classList.add("hidden"));
+    if (els.btnDismissAddons) els.btnDismissAddons.addEventListener("click", () => els.addonsBackdrop.classList.add("hidden"));
+
+    if (els.addonsModalTabs) {
+      for (const tab of els.addonsModalTabs.querySelectorAll(".ai-tab")) {
+        tab.addEventListener("click", () => {
+          const target = tab.dataset.tab;
+          for (const t of els.addonsModalTabs.querySelectorAll(".ai-tab")) {
+            t.classList.toggle("active", t === tab);
+          }
+          els.addonsTabCatalog.classList.toggle("hidden", target !== "catalog");
+          els.addonsTabObs.classList.toggle("hidden", target !== "obs");
+          els.addonsTabHa.classList.toggle("hidden", target !== "ha");
+        });
+      }
+    }
+
+    if (els.btnImportAddonPack) {
+      els.btnImportAddonPack.addEventListener("click", async () => {
+        try {
+          const res = await api.importAddonPack();
+          if (!res || res.canceled) return;
+          state.addons = res.addons || state.addons;
+          renderAddonsCatalog();
+          renderInspector();
+          showToast("Imported addon: " + (res.addon && res.addon.name ? res.addon.name : "OK"));
+        } catch (err) {
+          showToast(err.message || "Invalid addon pack", true);
+        }
+      });
+    }
+
+    if (els.btnSaveObs) {
+      els.btnSaveObs.addEventListener("click", async () => {
+        try {
+          const patch = {
+            obs: {
+              enabled: els.obsEnabledInput.checked,
+              host: els.obsHostInput.value.trim() || "127.0.0.1",
+              port: Number.parseInt(els.obsPortInput.value, 10) || 4455
+            }
+          };
+          if (els.obsPasswordInput.value.length > 0) patch.obs.password = els.obsPasswordInput.value;
+          state.addonSettings = await api.saveAddonSettings(patch);
+          els.obsPasswordInput.value = "";
+          showToast("Saved OBS Studio settings");
+        } catch (err) {
+          showToast(err.message || "Could not save OBS settings", true);
+        }
+      });
+    }
+
+    if (els.btnTestObs) {
+      els.btnTestObs.addEventListener("click", async () => {
+        els.obsTestOutput.textContent = "Connecting to OBS WebSocket v5...";
+        try {
+          const res = await api.testObs();
+          if (!res.ok) {
+            els.obsTestOutput.textContent = "OBS Error: " + (res.error || "Connection failed");
+          } else {
+            els.obsTestOutput.textContent =
+              "Connected to OBS Studio!\n" +
+              "Current Scene: " + (res.currentScene || "(none)") + "\n" +
+              "Streaming: " + (res.streaming ? "LIVE" : "Off") + " · Recording: " + (res.recording ? "REC" : "Off") + "\n" +
+              "Scenes (" + (res.scenes || []).length + "): " + ((res.scenes || []).join(", ") || "none");
+          }
+        } catch (err) {
+          els.obsTestOutput.textContent = "OBS Error: " + err.message;
+        }
+      });
+    }
+
+    if (els.btnSaveHa) {
+      els.btnSaveHa.addEventListener("click", async () => {
+        try {
+          const patch = {
+            homeAssistant: {
+              enabled: els.haEnabledInput.checked,
+              baseUrl: els.haUrlInput.value.trim()
+            }
+          };
+          if (els.haTokenInput.value.trim().length > 0) patch.homeAssistant.token = els.haTokenInput.value.trim();
+          state.addonSettings = await api.saveAddonSettings(patch);
+          els.haTokenInput.value = "";
+          showToast("Saved Home Assistant settings");
+        } catch (err) {
+          showToast(err.message || "Could not save Home Assistant settings", true);
+        }
+      });
+    }
+
+    if (els.btnTestHa) {
+      els.btnTestHa.addEventListener("click", async () => {
+        els.haTestOutput.textContent = "Connecting to Home Assistant...";
+        try {
+          const res = await api.testHomeAssistant();
+          if (!res.ok) {
+            els.haTestOutput.textContent = "Home Assistant Error: " + (res.error || "Connection failed");
+          } else {
+            const lines = (res.entities || []).slice(0, 20).map((e) => e.entityId + " (" + e.state + ") — " + e.friendlyName);
+            els.haTestOutput.textContent =
+              "Connected: " + (res.message || "OK") + "\n" +
+              "Entities (" + (res.entities || []).length + "):\n" +
+              (lines.join("\n") || "No controllable entities found");
+          }
+        } catch (err) {
+          els.haTestOutput.textContent = "Home Assistant Error: " + err.message;
+        }
+      });
+    }
+
+    if (els.btnRefreshAudioDevices) {
+      els.btnRefreshAudioDevices.addEventListener("click", async () => {
+        els.haTestOutput.textContent = "Scanning macOS CoreAudio devices...";
+        try {
+          const res = await api.listAudioDevices();
+          const outs = (res.outputs || []).map((d) => (d.isDefault ? "★ " : "• ") + d.name);
+          els.haTestOutput.textContent =
+            "Detected macOS Audio Outputs:\n" +
+            (outs.join("\n") || "None detected") +
+            "\n\nTip: Copy any device name into the 'macOS Pro Tricks -> Audio Output' addon tile.";
+        } catch (err) {
+          els.haTestOutput.textContent = "Audio scan failed: " + err.message;
+        }
+      });
+    }
+
+    if (els.addonSelect) {
+      els.addonSelect.addEventListener("change", () => {
+        const addon = (state.addons || []).find((a) => a.id === els.addonSelect.value);
+        if (!addon || !addon.actions || !addon.actions.length) return;
+        const firstAct = addon.actions[0];
+        const btn = ensureButtonForSelected("addon");
+        delete btn.app;
+        btn.label = (firstAct.label || addon.name).slice(0, 24);
+        btn.color = firstAct.color || addon.color || "#4F46E5";
+        btn.symbol = firstAct.symbol || addon.symbol || "puzzlepiece.extension.fill";
+        btn.action = { type: "addon", addonId: addon.id, actionId: firstAct.id, params: {} };
+        setDirty(true);
+        renderDeckGrid();
+        renderInspector();
+      });
+    }
+
+    if (els.addonActionSelect) {
+      els.addonActionSelect.addEventListener("change", () => {
+        const addon = (state.addons || []).find((a) => a.id === els.addonSelect.value);
+        if (!addon) return;
+        const act = (addon.actions || []).find((a) => a.id === els.addonActionSelect.value);
+        if (!act) return;
+        const btn = ensureButtonForSelected("addon");
+        delete btn.app;
+        btn.label = (act.label || addon.name).slice(0, 24);
+        btn.color = act.color || addon.color || "#4F46E5";
+        btn.symbol = act.symbol || addon.symbol || "puzzlepiece.extension.fill";
+        btn.action = { type: "addon", addonId: addon.id, actionId: act.id, params: {} };
+        setDirty(true);
+        renderDeckGrid();
+        renderInspector();
+      });
+    }
+
+    if (els.sliderTargetSelect) {
+      els.sliderTargetSelect.addEventListener("change", () => {
+        const btn = ensureButtonForSelected("slider");
+        const target = els.sliderTargetSelect.value;
+        btn.action = { type: "slider", target, min: 0, max: 100 };
+        if (target === "obs_volume") {
+          btn.label = "OBS Mic";
+          btn.action.inputName = "Mic/Aux";
+        } else if (target === "ha_brightness") {
+          btn.label = "Dimmer";
+          btn.action.entityId = "";
+        } else {
+          btn.label = "Volume";
+        }
+        setDirty(true);
+        renderDeckGrid();
+        renderInspector();
+      });
+    }
+
+    if (els.sliderTargetExtraInput) {
+      els.sliderTargetExtraInput.addEventListener("input", () => {
+        const btn = findButton(state.selected.row, state.selected.col);
+        if (!btn || !btn.action || btn.action.type !== "slider") return;
+        if (btn.action.target === "obs_volume") btn.action.inputName = els.sliderTargetExtraInput.value.trim();
+        else if (btn.action.target === "ha_brightness") btn.action.entityId = els.sliderTargetExtraInput.value.trim().toLowerCase();
+        setDirty(true);
+      });
+    }
+
+    // QR Pairing Modal
+    if (els.btnQrPair) els.btnQrPair.addEventListener("click", openQrModal);
+    if (els.btnCloseQr) els.btnCloseQr.addEventListener("click", () => els.qrBackdrop.classList.add("hidden"));
+    if (els.btnDismissQr) els.btnDismissQr.addEventListener("click", () => els.qrBackdrop.classList.add("hidden"));
+
+    if (els.btnQrCopyUrl) {
+      els.btnQrCopyUrl.addEventListener("click", async () => {
+        const url = els.qrUrlText.textContent || "";
+        if (!url) return;
+        try {
+          await navigator.clipboard.writeText(url);
+          showToast("Copied Web Deck URL!");
+        } catch (_e) {
+          showToast("Copy URL manually: " + url);
+        }
+      });
+    }
+
+    if (els.btnQrRotatePin) {
+      els.btnQrRotatePin.addEventListener("click", async () => {
+        try {
+          const info = await api.rotatePairingPin();
+          state.webPairing = info;
+          els.qrPinText.textContent = info.pin || "------";
+          showToast("Generated new 6-digit Pairing PIN");
+        } catch (err) {
+          showToast(err.message || "Could not rotate PIN", true);
+        }
+      });
+    }
+  }
+
   async function init() {
     mountBrandSvg();
     renderUrlPresets();
     wireEvents();
     wireAiMissionEvents();
+    wireAddonsAndQrEvents();
     api.onStatus(applyStatus);
     if (api.onVoiceStatus) api.onVoiceStatus(applyVoiceStatus);
     if (api.onOpenAbout) api.onOpenAbout(openAboutModal);
@@ -3003,6 +3673,9 @@
       state.hotkeyPresets = cfgRes.hotkeyPresets || [];
       state.liveWidgets = cfgRes.liveWidgets || [];
       state.symbols = cfgRes.symbols || [];
+      state.addons = cfgRes.addons || [];
+      state.addonSettings = cfgRes.addonSettings || null;
+      state.webPairing = cfgRes.webPairing || null;
       state.apps = appsRes.apps || [];
       state.shortcuts = shortcutsRes.shortcuts || [];
       renderHotkeyPresets();

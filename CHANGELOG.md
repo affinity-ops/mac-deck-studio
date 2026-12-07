@@ -5,6 +5,26 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.3.0] — 2026-12-07
+
+### Added
+- **Addons & Third-Party Packs Engine (`src/addon-manager.js`, `src/obs-client.js`, `src/home-assistant-client.js`, `src/osc-sender.js`, `src/mac-tricks.js`):**
+  - **Adobe Creative Cloud Pro Packs** (one-click auto-switching deck pages for **Adobe Photoshop**, **Adobe Premiere Pro / After Effects**, **Adobe Illustrator**, and **Adobe Lightroom Classic**) powered by both macOS virtual hotkeys and a **Universal macOS Menu Bar Clicker** (`menu_click`) that triggers any nested menu command (e.g., `Edit > Content-Aware Fill...`, `Sequence > Render In to Out`, `Object > Expand Appearance`) even without a keyboard shortcut.
+  - **OBS Studio WebSocket v5 Addon (`src/obs-client.js`):** Zero-dependency RFC 6455 client with SHA-256 challenge-response authentication for Scene Switching, Start/Stop Stream & Record, Audio Source Mute/Volume, Replay Buffer Save, Studio Mode, plus a live **`OBS Status`** dynamic widget (`obs_status`).
+  - **Home Assistant Smart Home Addon (`src/home-assistant-client.js`):** Direct REST control for lights, switches, scenes, and scripts, live **`Home Asst`** entity widget (`ha_entity`), brightness slider target, and entity discovery with SSRF guards.
+  - **macOS Pro Tricks (`src/mac-tricks.js`):** BetterTouchTool-style Window Snapping (`Left`, `Right`, `Maximize`, `Center`, `Top`, `Bottom`, `Next Display`), built-in **Caffeine** keep-awake toggle + live `caffeine_status` widget, CoreAudio device scanner + `SwitchAudioSource` output switching, and Universal App Menu Clicker.
+  - **Meetings & Comms Pack** (Zoom, Microsoft Teams, Discord, Slack auto-switching page) and **OSC Audio & Stage UDP Sender (`src/osc-sender.js`)** for Ableton Live, Logic Pro, TouchDesigner, Resolume, QLab, and Behringer X32/XR18.
+  - **Shareable Community `.addon.json` Packs:** Safely import/export declarative JSON addon packs (strictly zero arbitrary shell execution; example included in `examples/figma-pro.addon.json`).
+- **Built-In Zero-Dependency Web / PWA Touch Client + QR Pairing (`src/web-client/`, `src/qr-svg.js`, `src/bridge-server.js`):**
+  - Turn any **iPad, iPhone, Kindle, or browser** into a full-screen touch deck directly at `http://<Mac-IP>:8191/` with zero App Store friction, synced themes, swipe pages, Ambient Clock, Voice Glow Bar, and Add-to-Home-Screen PWA support.
+  - Secured with a 6-digit Pairing PIN (`POST /auth/pair`), `HttpOnly; SameSite=Strict` session cookies, CSRF-protected logout, unauthenticated `/ws` fail-closed rejection, strict CSP, and an in-Studio pure-SVG **QR Code Pairing Modal**.
+- **Next-Gen Tile Controls & Bidirectional Smart Webhooks:**
+  - **Wide Tiles (`2×1` `colSpan`)**, **Placeable Interactive Sliders** (`Mac Volume`, `OBS Audio Input`, `Home Assistant Light Dimmer`), **Destructive Action Confirmation** (`confirm: true`), **Long-Press Secondary Actions** (`longPressAction`), **12-Step Multi-Action Routines**, and **Bidirectional Webhooks** (extract JSON response fields via `jsonPath` directly into a Live Tile slot!).
+- **Automated Test Suite, GitHub Actions CI/Release & Homebrew Cask (`test/`, `.github/workflows/`, `packaging/homebrew/mac-deck-studio.rb`):**
+  - Added zero-dependency `node:test` unit & security suites (`npm test`), macOS CI + signed/notarized DMG release workflows, and a Homebrew Cask formula.
+
+---
+
 ## [2.2.2] — 2026-12-06
 
 ### Added & Fixed

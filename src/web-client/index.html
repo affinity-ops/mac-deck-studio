@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Mac Deck">
+  <meta name="theme-color" content="#090b10">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="/web/icon.svg">
+  <link rel="apple-touch-icon" href="/web/icon.svg">
+  <link rel="stylesheet" href="/web/web-deck.css">
+  <title>Mac Deck — Web Touch Client</title>
+</head>
+<body class="theme-obsidian">
+  <div class="web-shell" id="webShell">
+    <header class="web-bar">
+      <div class="web-bar-left">
+        <span class="conn-dot" id="connDot"></span>
+        <span class="mac-title" id="macTitle">Mac Deck</span>
+        <span class="page-badge" id="pageBadge">Pages</span>
+      </div>
+      <div class="web-bar-right">
+        <button type="button" class="bar-btn" id="btnAllPages">Pages</button>
+        <button type="button" class="bar-btn" id="btnAmbient">Clock</button>
+        <button type="button" class="bar-btn" id="btnFullscreen">Full</button>
+        <button type="button" class="bar-btn" id="btnSignOut" hidden>Lock</button>
+      </div>
+    </header>
+
+    <main class="deck-stage" id="deckStage">
+      <div class="deck-grid" id="deckGrid" role="grid" aria-label="Mac Deck Touch Grid"></div>
+      <div class="page-dots" id="pageDots" aria-label="Pages"></div>
+    </main>
+
+    <!-- Live Voice Glow Bar -->
+    <div class="voice-glow-bar hidden" id="voiceGlowBar">
+      <div class="voice-glow-text">
+        <span class="voice-state-pill" id="voiceStatePill">LISTENING</span>
+        <span class="voice-caption" id="voiceCaption"></span>
+      </div>
+      <button type="button" class="voice-stop-btn" id="btnVoiceStop">Stop</button>
+    </div>
+
+    <!-- Pairing Gate Overlay (Shown if session cookie is absent or expired) -->
+    <section class="overlay-screen hidden" id="pairOverlay" aria-label="Pair Web Deck">
+      <div class="pair-card">
+        <div class="pair-brand">Mac Deck Studio · Web &amp; iPad Client</div>
+        <h1 class="pair-title">Pair with Your Mac</h1>
+        <p class="pair-desc">Enter the 6-digit Pairing PIN shown in Mac Deck Studio’s <strong>iPad / QR Pair</strong> panel.</p>
+        <form id="pairForm" class="pair-form" autocomplete="off">
+          <input type="text" id="pairDeviceName" class="pair-input" maxlength="32" placeholder="Device name (e.g. iPad Pro)" value="Web / iPad">
+          <input type="text" id="pairPinInput" class="pair-input pair-pin" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+          <button type="submit" class="pair-submit" id="btnPairSubmit">Connect to Mac</button>
+        </form>
+        <div class="pair-error hidden" id="pairError"></div>
+      </div>
+    </section>
+
+    <!-- Ambient Desk Clock Overlay -->
+    <section class="overlay-screen ambient-screen hidden" id="ambientOverlay" aria-label="Ambient Desk Clock">
+      <div class="ambient-card" id="ambientCard">
+        <div class="ambient-date" id="ambientDate">MONDAY · DEC 7</div>
+        <div class="ambient-clock" id="ambientClock">12:00</div>
+        <div class="ambient-pills">
+          <div class="ambient-pill" id="ambientWeatherPill">Weather --°</div>
+          <div class="ambient-pill" id="ambientTrackPill">Nothing Playing</div>
+          <div class="ambient-pill" id="ambientStatsPill">CPU --% · RAM --%</div>
+        </div>
+        <div class="ambient-hint">Tap anywhere to return to your Deck</div>
+      </div>
+    </section>
+
+    <!-- Destructive Action Confirmation Modal (Never uses native confirm()) -->
+    <section class="overlay-screen hidden" id="confirmOverlay" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <div class="pair-card confirm-card">
+        <h2 class="pair-title" id="confirmTitle">Confirm Action</h2>
+        <p class="pair-desc" id="confirmMessage">Run this action on your Mac?</p>
+        <div class="confirm-actions">
+          <button type="button" class="bar-btn" id="btnConfirmCancel">Cancel</button>
+          <button type="button" class="pair-submit danger-btn" id="btnConfirmOk">Confirm</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="toast-banner hidden" id="toastBanner" aria-live="polite"></div>
+  </div>
+  <script src="/web/web-deck.js" defer></script>
+</body>
+</html>

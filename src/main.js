@@ -229,11 +229,15 @@ function showMainWindow() {
     return;
   }
 
+  const primaryWork = screen.getPrimaryDisplay().workAreaSize || { width: 1440, height: 900 };
+  const winWidth = Math.min(1380, Math.max(1080, primaryWork.width - 48));
+  const winHeight = Math.min(840, Math.max(680, primaryWork.height - 48));
+
   mainWindow = new BrowserWindow({
-    width: 1220,
-    height: 760,
-    minWidth: 960,
-    minHeight: 620,
+    width: winWidth,
+    height: winHeight,
+    minWidth: 1020,
+    minHeight: 660,
     title: "Mac Deck Studio",
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 16, y: 18 },
@@ -774,6 +778,61 @@ function registerIpc() {
     });
     return { ok: true, clients: pushed.synced };
   });
+
+  // Addons & Third-Party Packs IPC
+  ipcMain.handle("studio:listAddons", async () => bridge.addonManager.listAddons());
+  ipcMain.handle("studio:getAddonSettings", async () => bridge.addonManager.getSettings(true));
+  ipcMain.handle("studio:saveAddonSettings", async (_event, patch) => {
+    const saved = bridge.addonManager.saveSettings(patch || {});
+    pushStatusToRenderer();
+    return saved;
+  });
+  ipcMain.handle("studio:installAddonPage", async (_event, addonId) => {
+    const res = await bridge.installAddonPagePack(addonId);
+    pushStatusToRenderer();
+    return res;
+  });
+  ipcMain.handle("studio:importAddonPack", async () => {
+    const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+    const res = await dialog.showOpenDialog(win, {
+      title: "Import Community Addon Pack (.addon.json)",
+      properties: ["openFile"],
+      filters: [{ name: "Mac Deck Addon Pack", extensions: ["json"] }]
+    });
+    if (res.canceled || !res.filePaths || !res.filePaths.length) return { canceled: true };
+    const srcPath = res.filePaths[0];
+    const st = fs.statSync(srcPath);
+    if (!st.isFile() || st.size <= 0 || st.size > 1024 * 1024) {
+      throw new Error("Addon file must be under 1 MB");
+    }
+    const parsed = JSON.parse(fs.readFileSync(srcPath, "utf8"));
+    const imported = bridge.addonManager.importUserAddon(parsed);
+    return { canceled: false, addon: imported, addons: bridge.addonManager.listAddons() };
+  });
+  ipcMain.handle("studio:exportAddonPack", async (_event, addonId) => {
+    const exp = bridge.addonManager.exportAddon(addonId);
+    if (!exp) throw new Error("Addon not found");
+    const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+    const res = await dialog.showSaveDialog(win, {
+      title: "Export Addon Pack",
+      defaultPath: path.join(app.getPath("desktop"), `${exp.id}.addon.json`),
+      filters: [{ name: "Mac Deck Addon Pack", extensions: ["json"] }]
+    });
+    if (res.canceled || !res.filePath) return { canceled: true };
+    fs.writeFileSync(res.filePath, JSON.stringify(exp, null, 2) + "\n", "utf8");
+    return { canceled: false, filePath: res.filePath };
+  });
+  ipcMain.handle("studio:deleteUserAddon", async (_event, addonId) => {
+    const ok = bridge.addonManager.deleteUserAddon(addonId);
+    return { ok, addons: bridge.addonManager.listAddons() };
+  });
+  ipcMain.handle("studio:testObs", async () => bridge.addonManager.testObs());
+  ipcMain.handle("studio:testHomeAssistant", async () => bridge.addonManager.testHomeAssistant());
+  ipcMain.handle("studio:listAudioDevices", async () => bridge.addonManager.listAudioDevices());
+
+  // Built-in Web / iPad Client & QR Pairing IPC
+  ipcMain.handle("studio:getWebPairingInfo", async () => bridge.getWebPairingInfo());
+  ipcMain.handle("studio:rotatePairingPin", async () => bridge.rotatePairingPin());
 }
 
 function setupAppMenu() {

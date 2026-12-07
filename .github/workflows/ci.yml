@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - name: Syntax Check
+        run: |
+          node -c src/main.js
+          node -c src/preload.js
+          node -c src/bridge-server.js
+          node -c src/addon-manager.js
+          node -c src/obs-client.js
+          node -c src/home-assistant-client.js
+          node -c src/osc-sender.js
+          node -c src/mac-tricks.js
+          node -c src/qr-svg.js
+          node -c src/renderer/studio.js
+          node -c src/web-client/web-deck.js
+      - name: Run Unit & Security Tests
+        run: npm test

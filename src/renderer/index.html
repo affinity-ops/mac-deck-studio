@@ -24,6 +24,12 @@
 
       <div class="topbar-right">
         <span class="last-event" id="lastEvent">Ready</span>
+        <button type="button" class="btn btn-secondary" id="btnAddons" title="Adobe, OBS, Home Assistant, macOS Pro Tricks &amp; Community Addon Packs">
+          <span>Addons</span>
+        </button>
+        <button type="button" class="btn btn-secondary" id="btnQrPair" title="Connect iPad, iPhone, or any Browser via QR Code">
+          <span>iPad / QR</span>
+        </button>
         <button type="button" class="btn btn-secondary" id="btnVoice" title="Configure Wake Word & Voice Assistant">
           <span class="voice-dot" id="voiceDot"></span>
           <span id="voiceBtnLabel">Voice</span>
@@ -118,6 +124,8 @@
               <button type="button" class="seg-btn" data-type="shortcut">Shortcut</button>
               <button type="button" class="seg-btn" data-type="multi">Routine</button>
               <button type="button" class="seg-btn" data-type="webhook">Webhook</button>
+              <button type="button" class="seg-btn" data-type="addon">Addon</button>
+              <button type="button" class="seg-btn" data-type="slider">Slider</button>
               <button type="button" class="seg-btn" data-type="live">Live</button>
               <button type="button" class="seg-btn" data-type="page">Page</button>
             </div>
@@ -210,15 +218,56 @@
               <label class="field-label" for="webhookBodyInput">Payload (Optional JSON or Text)</label>
               <textarea id="webhookBodyInput" class="input textarea" rows="2" maxlength="4096" placeholder='{"trigger":"desk_deck"}'></textarea>
             </div>
-            <span class="field-hint">Works with n8n, Make, Zapier, Home Assistant, and local APIs.</span>
+            <div class="voice-two-col">
+              <div class="field-group">
+                <label class="field-label" for="webhookJsonPathInput">Response JSON Path (Optional)</label>
+                <input type="text" id="webhookJsonPathInput" class="input" maxlength="96" placeholder="e.g. data.status" autocomplete="off">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="webhookTargetSlotInput">Update Live Slot ID</label>
+                <input type="text" id="webhookTargetSlotInput" class="input" maxlength="48" placeholder="e.g. build_status" autocomplete="off">
+              </div>
+            </div>
+            <span class="field-hint">Works with n8n, Make, Zapier, Home Assistant, and local APIs. Optionally parse a JSON field into a Live Tile.</span>
+          </div>
+
+          <div class="field-group hidden" id="panelAddon">
+            <div class="label-row">
+              <label class="field-label" for="addonSelect">Addon Pack</label>
+              <button type="button" class="link-btn" id="btnOpenAddonsFromInspector">Manage Addons &amp; Packs</button>
+            </div>
+            <select id="addonSelect" class="input"></select>
+            <div class="field-group">
+              <label class="field-label" for="addonActionSelect">Addon Action</label>
+              <select id="addonActionSelect" class="input"></select>
+            </div>
+            <div id="addonParamsWrap" class="addon-params-wrap"></div>
+          </div>
+
+          <div class="field-group hidden" id="panelSlider">
+            <label class="field-label" for="sliderTargetSelect">Interactive Slider Target</label>
+            <select id="sliderTargetSelect" class="input">
+              <option value="mac_volume">Mac Output Volume (0–100%)</option>
+              <option value="obs_volume">OBS Studio Audio Input Volume</option>
+              <option value="ha_brightness">Home Assistant Light Brightness</option>
+            </select>
+            <div class="field-group hidden" id="sliderTargetExtraWrap">
+              <label class="field-label" id="sliderTargetExtraLabel" for="sliderTargetExtraInput">Target Name</label>
+              <input type="text" id="sliderTargetExtraInput" class="input" maxlength="96" placeholder="Mic/Aux" autocomplete="off">
+            </div>
+            <span class="field-hint">Renders as a smooth touch fader on the iPad/Web client and steps by 10% on fixed button clients.</span>
           </div>
 
           <div class="field-group hidden" id="panelLive">
             <label class="field-label">Live Dynamic Widget</label>
             <div class="picker-list picker-list-sm" id="liveWidgetPickerList" role="listbox" aria-label="Live Widgets"></div>
             <div class="field-group hidden" id="liveSlotIdWrap">
-              <label class="field-label" for="liveSlotIdInput">Custom Slot ID (pushed via local API)</label>
+              <label class="field-label" for="liveSlotIdInput">Custom Slot ID (pushed via local API or Webhook)</label>
               <input type="text" id="liveSlotIdInput" class="input" maxlength="48" placeholder="e.g. build_status" autocomplete="off">
+            </div>
+            <div class="field-group hidden" id="liveHaEntityWrap">
+              <label class="field-label" for="liveHaEntityInput">Home Assistant Entity ID</label>
+              <input type="text" id="liveHaEntityInput" class="input" maxlength="96" placeholder="e.g. light.desk_lamp" autocomplete="off">
             </div>
           </div>
 
@@ -232,6 +281,17 @@
           <div class="field-group">
             <label class="field-label" for="labelInput">Button Label</label>
             <input type="text" id="labelInput" class="input" maxlength="24" placeholder="Button name" autocomplete="off">
+          </div>
+
+          <div class="tile-options-row">
+            <label class="checkbox-row">
+              <input type="checkbox" id="tileColSpan2">
+              <span>Wide Tile (2×1 Span)</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="tileConfirm">
+              <span>Ask Confirmation</span>
+            </label>
           </div>
 
           <div class="field-group">
@@ -687,6 +747,124 @@
     </div>
   </div>
 
+  <!-- Addons & Third-Party Packs Modal -->
+  <div class="modal-backdrop hidden" id="addonsBackdrop" role="dialog" aria-modal="true" aria-labelledby="addonsModalTitle">
+    <div class="modal-sheet modal-sheet-wide">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="addonsModalTitle">Addons &amp; Third-Party Packs</h2>
+          <p class="ai-modal-sub">One-click Adobe Creative Cloud decks, OBS Studio v5, Home Assistant, macOS Pro Tricks, OSC, and shareable .addon.json packs.</p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCloseAddons">Close</button>
+      </div>
+
+      <div class="ai-tabs" id="addonsModalTabs" role="tablist">
+        <button type="button" class="ai-tab active" data-tab="catalog" role="tab">Packs &amp; Addons</button>
+        <button type="button" class="ai-tab" data-tab="obs" role="tab">OBS Studio (v5)</button>
+        <button type="button" class="ai-tab" data-tab="ha" role="tab">Home Assistant &amp; Audio</button>
+      </div>
+
+      <div class="modal-body ai-modal-body">
+        <div class="ai-tab-panel" id="addonsTabCatalog">
+          <div class="ai-toolbar-row">
+            <button type="button" class="btn btn-primary btn-sm" id="btnImportAddonPack">+ Import .addon.json Pack</button>
+            <span class="field-hint">Drop any built-in pack onto a new auto-switching deck page in one click, or share custom declarative .addon.json packs safely.</span>
+          </div>
+          <div class="addons-grid" id="addonsCatalogGrid"></div>
+        </div>
+
+        <div class="ai-tab-panel hidden" id="addonsTabObs">
+          <label class="checkbox-row">
+            <input type="checkbox" id="obsEnabledInput">
+            <span>Enable OBS Studio WebSocket v5 Integration</span>
+          </label>
+          <div class="voice-two-col">
+            <div class="field-group">
+              <label class="field-label" for="obsHostInput">OBS Host</label>
+              <input type="text" id="obsHostInput" class="input" placeholder="127.0.0.1" autocomplete="off">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="obsPortInput">WebSocket Port</label>
+              <input type="number" id="obsPortInput" class="input" min="1" max="65535" value="4455">
+            </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="obsPasswordInput">Server Password (leave blank to keep saved)</label>
+            <input type="password" id="obsPasswordInput" class="input" placeholder="Optional OBS WebSocket password" autocomplete="new-password">
+          </div>
+          <div class="ai-toolbar-row">
+            <button type="button" class="btn btn-primary btn-sm" id="btnSaveObs">Save OBS Settings</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnTestObs">Test OBS Connection</button>
+          </div>
+          <pre class="ai-live-output" id="obsTestOutput">Enable WebSocket Server in OBS -> Tools -> WebSocket Server Settings (port 4455).</pre>
+        </div>
+
+        <div class="ai-tab-panel hidden" id="addonsTabHa">
+          <label class="checkbox-row">
+            <input type="checkbox" id="haEnabledInput">
+            <span>Enable Home Assistant REST Integration</span>
+          </label>
+          <div class="field-group">
+            <label class="field-label" for="haUrlInput">Home Assistant Base URL</label>
+            <input type="url" id="haUrlInput" class="input" placeholder="http://homeassistant.local:8123" autocomplete="off">
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="haTokenInput">Long-Lived Access Token (leave blank to keep saved)</label>
+            <input type="password" id="haTokenInput" class="input" placeholder="Create under Home Assistant -> Profile -> Security" autocomplete="new-password">
+          </div>
+          <div class="ai-toolbar-row">
+            <button type="button" class="btn btn-primary btn-sm" id="btnSaveHa">Save Home Assistant</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnTestHa">Test &amp; Fetch Entities</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnRefreshAudioDevices">Scan Mac Audio Devices</button>
+          </div>
+          <pre class="ai-live-output" id="haTestOutput">Connect Home Assistant to toggle lights/switches/scenes and display live entity states.</pre>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btnDismissAddons">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Web / iPad & QR Pairing Modal -->
+  <div class="modal-backdrop hidden" id="qrBackdrop" role="dialog" aria-modal="true" aria-labelledby="qrModalTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title" id="qrModalTitle">iPad, iPhone &amp; Browser Deck (QR Pair)</h2>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCloseQr">Close</button>
+      </div>
+      <div class="modal-body qr-modal-body">
+        <div class="qr-layout">
+          <div class="qr-box" id="qrSvgWrap" aria-label="QR Code for Web Touch Deck"></div>
+          <div class="qr-info">
+            <div class="field-group">
+              <label class="field-label">1. Scan QR or open on your iPad / Phone</label>
+              <div class="qr-url-pill" id="qrUrlText">http://127.0.0.1:8191/</div>
+            </div>
+            <div class="field-group">
+              <label class="field-label">2. Enter this 6-digit Pairing PIN</label>
+              <div class="qr-pin-display" id="qrPinText">------</div>
+            </div>
+            <div class="ai-toolbar-row">
+              <button type="button" class="btn btn-secondary btn-sm" id="btnQrCopyUrl">Copy URL</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnQrRotatePin">New PIN</button>
+            </div>
+            <span class="field-hint">Tip: In Safari on iPad/iPhone, tap Share -> Add to Home Screen for full-screen kiosk mode. Supports 2×1 wide tiles and touch sliders.</span>
+          </div>
+        </div>
+        <div class="divider"></div>
+        <div class="field-group">
+          <label class="field-label">Connected Touch Devices</label>
+          <div class="qr-devices-list" id="qrDevicesList">No devices connected yet.</div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btnDismissQr">Done</button>
+      </div>
+    </div>
+  </div>
+
   <!-- About Modal -->
   <div class="modal-backdrop hidden" id="aboutBackdrop" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
     <div class="modal-sheet">
@@ -699,11 +877,11 @@
           <div class="about-icon" id="aboutIcon" aria-hidden="true"></div>
           <div>
             <h3 class="about-name">Mac Deck Studio</h3>
-            <p class="about-version">Version 2.1.0 · Free &amp; Open Source (MIT)</p>
+            <p class="about-version">Version 2.3.0 · Free &amp; Open Source (MIT)</p>
           </div>
         </div>
         <p class="about-copy">
-          First-party native macOS bridge, visual deck studio, and native Android touch &amp; voice suite for repurposed Echo Show 5 displays, Android tablets, and phones—built for both Intel and Apple Silicon Macs.
+          Visual macOS Stream Deck studio, zero-dependency bridge, third-party Addon Pack engine (Adobe Creative Cloud, OBS Studio v5, Home Assistant, OSC, macOS Pro Tricks), built-in iPad/Browser PWA client, and native Android touch &amp; voice suite.
         </p>
         <div class="about-credit-box">
           <div class="about-credit-line">Created by <strong>Patrick Matthews</strong></div>

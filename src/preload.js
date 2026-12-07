@@ -46,6 +46,18 @@ contextBridge.exposeInMainWorld("macDeck", {
   showStatusDetail: (id, speak) => ipcRenderer.invoke("studio:showStatusDetail", { id, speak }),
   getMcpBridgeInfo: () => ipcRenderer.invoke("studio:getMcpBridgeInfo"),
   testMcpStatusPush: () => ipcRenderer.invoke("studio:testMcpStatusPush"),
+  listAddons: () => ipcRenderer.invoke("studio:listAddons"),
+  getAddonSettings: () => ipcRenderer.invoke("studio:getAddonSettings"),
+  saveAddonSettings: (patch) => ipcRenderer.invoke("studio:saveAddonSettings", patch),
+  installAddonPage: (addonId) => ipcRenderer.invoke("studio:installAddonPage", addonId),
+  importAddonPack: () => ipcRenderer.invoke("studio:importAddonPack"),
+  exportAddonPack: (addonId) => ipcRenderer.invoke("studio:exportAddonPack", addonId),
+  deleteUserAddon: (addonId) => ipcRenderer.invoke("studio:deleteUserAddon", addonId),
+  testObs: () => ipcRenderer.invoke("studio:testObs"),
+  testHomeAssistant: () => ipcRenderer.invoke("studio:testHomeAssistant"),
+  listAudioDevices: () => ipcRenderer.invoke("studio:listAudioDevices"),
+  getWebPairingInfo: () => ipcRenderer.invoke("studio:getWebPairingInfo"),
+  rotatePairingPin: () => ipcRenderer.invoke("studio:rotatePairingPin"),
   onOpenAbout: (handler) => {
     const listener = () => handler();
     ipcRenderer.on("studio:openAbout", listener);
