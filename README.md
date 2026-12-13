@@ -112,7 +112,10 @@ Open **Addons** in the top bar to drop any of **24 built-in + hosted online pack
 - Click **Addons** in the top bar → pick any pack (e.g., **Adobe Photoshop Pro**, **OBS Studio**, **Home Assistant**, **macOS Pro Tricks**) or open **Online Pack Catalog** → click **`+ Add Page Pack`** to add a full auto-switching page to your deck immediately!
 
 ### 4. Optional: Connect Claude Desktop / Cursor / Google Antigravity via MCP
-Add the bundled zero-dependency MCP server to your MCP client config so AI agents can push live build/approval status tiles and spoken alerts to your deck:
+
+[![affinity-ops/mac-deck-studio MCP server](https://glama.ai/mcp/servers/affinity-ops/mac-deck-studio/badges/score.svg)](https://glama.ai/mcp/servers/affinity-ops/mac-deck-studio)
+
+Add the bundled zero-dependency MCP server to your MCP client config so AI agents can push live build/approval status tiles and spoken alerts to your deck (you can also browse its tools, quality score, and test it online via [Glama MCP Server Listing](https://glama.ai/mcp/servers/affinity-ops/mac-deck-studio) and [MCP Inspector](https://glama.ai/mcp/inspector)):
 
 ```json
 {
