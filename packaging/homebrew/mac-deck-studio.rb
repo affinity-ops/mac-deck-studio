@@ -7,8 +7,13 @@ cask "mac-deck-studio" do
 
   url "https://github.com/affinity-ops/mac-deck-studio/releases/download/v#{version}/Mac-Deck-Studio-#{version}-#{arch}.dmg"
   name "Mac Deck Studio"
-  desc "Visual macOS Stream Deck studio, Adobe/OBS/Home Assistant Addon engine, iPad Web PWA & Echo Show 5 bridge"
+  desc "Visual macOS Stream Deck studio, Addon Pack engine, CoreMIDI/OBS/HA & Web PWA"
   homepage "https://github.com/affinity-ops/mac-deck-studio"
+
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
 
   depends_on macos: ">= :big_sur"
 

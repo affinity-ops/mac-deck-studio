@@ -1,6 +1,8 @@
 # Mac Deck Studio
 
+[![CI](https://github.com/affinity-ops/mac-deck-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/affinity-ops/mac-deck-studio/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/macOS-Intel%20%26%20Apple%20Silicon-0A84FF?style=flat-square&logo=apple&logoColor=white)](https://github.com/affinity-ops/mac-deck-studio/releases/latest)
+[![Homebrew](https://img.shields.io/badge/Homebrew-affinity--ops%2Ftap-FBB040?style=flat-square&logo=homebrew&logoColor=white)](https://github.com/affinity-ops/homebrew-tap)
 [![Version](https://img.shields.io/badge/Version-2.4.0-5E5CE6?style=flat-square)](CHANGELOG.md)
 [![Android Client](https://img.shields.io/badge/Android%20Client-Native%20APK-1DB954?style=flat-square)](android-client/MacDeckClient.apk)
 [![Online Packs](https://img.shields.io/badge/Addon%20Packs-24%20Built--In%20%2B%20Hosted-D97706?style=flat-square)](#1-addons-third-party-packs--hosted-online-catalog-v240)
@@ -15,19 +17,25 @@ Created by **Patrick Matthews** at **[Affinity Smart AI (ASAI)](https://affinity
 
 ---
 
-## Downloads
+## Install & Downloads
 
-Grab the ready-to-install macOS `.dmg` and Android APKs from **[GitHub Releases](https://github.com/affinity-ops/mac-deck-studio/releases/latest)** (or straight from this repo's `android-client/` and `android-voice/` folders):
+### One-Line Homebrew Install (macOS 11+ · Apple Silicon & Intel)
+
+```bash
+brew install --cask --no-quarantine affinity-ops/tap/mac-deck-studio
+```
+
+Or grab the ready-to-install macOS `.dmg` and Android APKs from **[GitHub Releases](https://github.com/affinity-ops/mac-deck-studio/releases/latest)** (or straight from this repo's `android-client/` and `android-voice/` folders):
 
 | Platform / Download | File |
 |---|---|
+| **Homebrew Cask (`arm64` & `x64`)** | `brew install --cask --no-quarantine affinity-ops/tap/mac-deck-studio` ([`affinity-ops/homebrew-tap`](https://github.com/affinity-ops/homebrew-tap)) |
 | **Intel Mac (`x64` · macOS 11+)** | [`Mac-Deck-Studio-2.4.0-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/latest) |
 | **Apple Silicon (`arm64` · M1–M4 · macOS 11+)** | [`Mac-Deck-Studio-2.4.0-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/latest) |
 | **iPad / iPhone / Any Browser** | Built-in Web PWA served directly by Mac Deck Studio (scan **iPad / QR** in app!) |
 | **Echo Show 5 / Android Native Touch Client (`1.2 MB` w/ Weather Engine)** | [`MacDeckClient.apk`](android-client/MacDeckClient.apk) |
 | **Echo Show 5 / Android Voice Satellite (Optional)** | [`MacDeckVoice.apk`](android-voice/MacDeckVoice.apk) |
 | **Hosted Online Pack Catalog** | [`packs/catalog.json`](packs/catalog.json) (1-click install inside **Addons → Online Pack Catalog**) |
-| **Homebrew Cask Template** | [`packaging/homebrew/mac-deck-studio.rb`](packaging/homebrew/mac-deck-studio.rb) |
 
 See [CHANGELOG.md](CHANGELOG.md) for the full version history.
 
@@ -82,8 +90,13 @@ Open **Addons** in the top bar to drop any of **24 built-in + hosted online pack
 ## Quick Start
 
 ### 1. Install Mac Deck Studio on Your Mac
-1. Open the `.dmg` for your Mac (**Intel `x64`** or **Apple Silicon `arm64`**) and drag **Mac Deck Studio.app** into **Applications**.
-2. **Unsigned open-source builds:** Right-click **Mac Deck Studio.app** → **Open** *(or run `xattr -cr "/Applications/Mac Deck Studio.app"` once in Terminal)*.
+- **Via Homebrew (Recommended):**
+  ```bash
+  brew install --cask --no-quarantine affinity-ops/tap/mac-deck-studio
+  ```
+- **Via DMG Installer:**
+  1. Open the `.dmg` for your Mac (**Intel `x64`** or **Apple Silicon `arm64`**) and drag **Mac Deck Studio.app** into **Applications**.
+  2. **Unsigned open-source builds:** Right-click **Mac Deck Studio.app** → **Open** *(or run `xattr -cr "/Applications/Mac Deck Studio.app"` once in Terminal)*.
 
 ### 2. Connect Your Screen
 - **iPad / iPhone / Any Browser:** Click **iPad / QR** in Mac Deck Studio, scan the QR code, and enter the 6-digit PIN.
@@ -95,7 +108,21 @@ Open **Addons** in the top bar to drop any of **24 built-in + hosted online pack
   Leave USB plugged in for automatic `<1 ms` USB Direct (`127.0.0.1:8191`), or tap **Find Mac on Wi-Fi** for Bonjour auto-discovery.
 
 ### 3. Install Adobe, OBS, Home Assistant, or Custom Addon Packs
-- Click **Addons** in the top bar → pick any pack (e.g., **Adobe Photoshop Pro**, **OBS Studio**, **Home Assistant**, **macOS Pro Tricks**) → click **`+ Add Page Pack`** to add a full auto-switching page to your deck immediately!
+- Click **Addons** in the top bar → pick any pack (e.g., **Adobe Photoshop Pro**, **OBS Studio**, **Home Assistant**, **macOS Pro Tricks**) or open **Online Pack Catalog** → click **`+ Add Page Pack`** to add a full auto-switching page to your deck immediately!
+
+### 4. Optional: Connect Claude Desktop / Cursor / Google Antigravity via MCP
+Add the bundled zero-dependency MCP server to your MCP client config so AI agents can push live build/approval status tiles and spoken alerts to your deck:
+
+```json
+{
+  "mcpServers": {
+    "mac-deck-studio": {
+      "command": "node",
+      "args": ["/Applications/Mac Deck Studio.app/Contents/Resources/mac-deck-mcp.js"]
+    }
+  }
+}
+```
 
 ---
 
