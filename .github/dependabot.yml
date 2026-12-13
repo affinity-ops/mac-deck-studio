@@ -1,0 +1,21 @@
+# Keep GitHub Dependabot Security Alerts & Security Updates enabled while avoiding
+# noisy weekly version-bump PRs (Electron & macOS binary ABI are pinned intentionally).
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
