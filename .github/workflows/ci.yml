@@ -8,7 +8,7 @@ on:
 
 jobs:
   test:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,6 +27,10 @@ jobs:
           node -c src/osc-sender.js
           node -c src/mac-tricks.js
           node -c src/qr-svg.js
+          node -c src/midi-sender.js
+          node -c src/pack-catalog.js
+          node -c src/pomodoro-engine.js
+          node -c src/studio-lights-client.js
           node -c src/renderer/studio.js
           node -c src/web-client/web-deck.js
       - name: Run Unit & Security Tests
