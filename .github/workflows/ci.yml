@@ -34,5 +34,6 @@ jobs:
           node -c src/renderer/studio.js
           node -c src/web-client/web-deck.js
           node -c docs/site.js
+          node -c mcp/mac-deck-mcp.js
       - name: Run Unit & Security Tests
         run: npm test
