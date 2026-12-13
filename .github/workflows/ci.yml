@@ -33,5 +33,6 @@ jobs:
           node -c src/studio-lights-client.js
           node -c src/renderer/studio.js
           node -c src/web-client/web-deck.js
+          node -c docs/site.js
       - name: Run Unit & Security Tests
         run: npm test

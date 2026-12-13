@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://affinity-ops.github.io/mac-deck-studio/sitemap.xml

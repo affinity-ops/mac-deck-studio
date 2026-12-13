@@ -1,6 +1,7 @@
 # Mac Deck Studio
 
 [![CI](https://github.com/affinity-ops/mac-deck-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/affinity-ops/mac-deck-studio/actions/workflows/ci.yml)
+[![Website](https://img.shields.io/badge/Website-affinity--ops.github.io-0A84FF?style=flat-square)](https://affinity-ops.github.io/mac-deck-studio/)
 [![Platform](https://img.shields.io/badge/macOS-Intel%20%26%20Apple%20Silicon-0A84FF?style=flat-square&logo=apple&logoColor=white)](https://github.com/affinity-ops/mac-deck-studio/releases/latest)
 [![Homebrew](https://img.shields.io/badge/Homebrew-affinity--ops%2Ftap-FBB040?style=flat-square&logo=homebrew&logoColor=white)](https://github.com/affinity-ops/homebrew-tap)
 [![Version](https://img.shields.io/badge/Version-2.4.0-5E5CE6?style=flat-square)](CHANGELOG.md)

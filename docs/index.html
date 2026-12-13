@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none';">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+
+  <title>Mac Deck Studio — Free Open-Source macOS Stream Deck Alternative, iPad Web PWA, CoreMIDI &amp; OBS Controller</title>
+  <meta name="description" content="Turn any iPad, iPhone, browser, Android tablet, or Echo Show 5 into a zero-lag macOS Stream Deck control surface. 24 Addon Packs (Adobe, Final Cut, DaVinci, Logic Pro, OBS v5, Home Assistant, Elgato Key Light, WLED, Hue, CoreMIDI, OSC), MCP server, zero runtime npm dependencies. Free &amp; MIT open-source for Apple Silicon &amp; Intel Macs.">
+  <meta name="keywords" content="macOS Stream Deck alternative, free Stream Deck app Mac, iPad macro pad Mac, open source Stream Deck macOS, CoreMIDI virtual controller, OBS WebSocket v5 deck, Elgato Key Light Mac controller, Home Assistant Mac deck, Echo Show 5 LineageOS macro pad, MCP server macOS">
+  <meta name="author" content="Patrick Matthews (Affinity Smart AI)">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://affinity-ops.github.io/mac-deck-studio/">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+
+  <!-- OpenGraph / Social Preview -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Mac Deck Studio">
+  <meta property="og:title" content="Mac Deck Studio — Free Open-Source macOS Stream Deck Studio &amp; iPad Web PWA">
+  <meta property="og:description" content="Turn an iPad, phone, browser, or Echo Show 5 into a native macOS macro pad, CoreMIDI fader surface, OBS v5 &amp; Studio Lighting controller, and AI MCP status console. Zero cloud, MIT licensed.">
+  <meta property="og:url" content="https://affinity-ops.github.io/mac-deck-studio/">
+  <meta property="og:image" content="https://affinity-ops.github.io/mac-deck-studio/screenshots/01-studio-main.png">
+  <meta property="og:image:alt" content="Mac Deck Studio visual deck editor on macOS showing live tiles and /Applications picker">
+
+  <!-- Twitter / X Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Mac Deck Studio — Free Open-Source macOS Stream Deck Alternative">
+  <meta name="twitter:description" content="24 Addon Packs (Adobe, FCP, DaVinci, Logic, OBS v5, Home Assistant, Elgato/WLED/Hue, CoreMIDI, OSC), PIN-paired iPad Web PWA, Android/Echo Show 5 suite &amp; MCP server.">
+  <meta name="twitter:image" content="https://affinity-ops.github.io/mac-deck-studio/screenshots/01-studio-main.png">
+
+  <link rel="stylesheet" href="site.css">
+
+  <!-- Structured Data: SoftwareApplication + Organization + FAQPage -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "Mac Deck Studio",
+        "applicationCategory": "UtilitiesApplication",
+        "applicationSubCategory": "Macro Pad & Control Surface",
+        "operatingSystem": "macOS 11+ (Apple Silicon arm64 & Intel x64), iPadOS, iOS, Android",
+        "softwareVersion": "2.4.0",
+        "datePublished": "2026-11-29",
+        "dateModified": "2026-12-13",
+        "license": "https://opensource.org/licenses/MIT",
+        "isAccessibleForFree": true,
+        "url": "https://affinity-ops.github.io/mac-deck-studio/",
+        "downloadUrl": "https://github.com/affinity-ops/mac-deck-studio/releases/latest",
+        "installUrl": "https://github.com/affinity-ops/homebrew-tap",
+        "codeRepository": "https://github.com/affinity-ops/mac-deck-studio",
+        "screenshot": [
+          "https://affinity-ops.github.io/mac-deck-studio/screenshots/01-studio-main.png",
+          "https://affinity-ops.github.io/mac-deck-studio/screenshots/02-website-symbol-editor.png",
+          "https://affinity-ops.github.io/mac-deck-studio/screenshots/03-about-asai.png"
+        ],
+        "description": "Free, open-source macOS Stream Deck visual studio, zero-dependency bridge, 24 Addon Packs (Adobe, Final Cut Pro, DaVinci Resolve, Logic Pro, OBS WebSocket v5, Home Assistant, Elgato Key Light/WLED/Hue, universal CoreMIDI virtual controller, OSC), built-in iPad/Browser Web PWA with QR pairing, native Android/Echo Show 5 touch & offline voice AI apps, and bundled MCP server.",
+        "featureList": [
+          "Built-in iPad, iPhone & Browser Web PWA with 6-digit PIN & ISO QR pairing",
+          "24 Built-In & Hosted Addon Packs with automatic foreground macOS app page switching",
+          "Universal macOS Menu Bar Clicker triggering nested app menu commands without hotkeys",
+          "Native Universal CoreMIDI Virtual Controller port (<1 ms MIDI CC sliders, Notes & Program Changes)",
+          "Direct LAN Studio Lighting drivers for Elgato Key Light, WLED LED strips & Philips Hue",
+          "Zero-dependency OBS Studio WebSocket v5 & Home Assistant live tiles and touch sliders",
+          "56 KB native Android & LineageOS Echo Show 5 touch client with animated weather clock & offline Vosk/Piper voice AI",
+          "Bundled Model Context Protocol (MCP) server for Claude Desktop, Cursor & Google Antigravity"
+        ],
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "GBP",
+          "availability": "https://schema.org/InStock"
+        },
+        "author": {
+          "@type": "Person",
+          "name": "Patrick Matthews",
+          "url": "https://affinitysmartai.co.uk",
+          "affiliation": {
+            "@type": "Organization",
+            "name": "Affinity Smart AI (ASAI)",
+            "url": "https://affinitysmartai.co.uk"
+          }
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Is Mac Deck Studio completely free and open-source?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Mac Deck Studio is 100% free and released under the MIT License with zero subscriptions, zero cloud accounts, zero telemetry, and zero third-party runtime npm dependencies."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I use an iPad or iPhone as a Stream Deck for my Mac without installing an App Store app?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Click iPad / QR inside Mac Deck Studio and scan the generated QR code with your iPad or iPhone camera. Mac Deck Studio serves a hardened, PIN-paired Web PWA over your local network with wide 2x1 tiles, smooth touch sliders, swipe navigation, and Safari Add to Home Screen kiosk support."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I install Mac Deck Studio via Homebrew on Apple Silicon or Intel Macs?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Run brew install --cask --no-quarantine affinity-ops/tap/mac-deck-studio in Terminal. Homebrew automatically downloads the native arm64 (M1-M4) or x64 (Intel) DMG for macOS 11 Big Sur or later."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does Mac Deck Studio work with Logic Pro, Ableton Live, Final Cut Pro, DaVinci Resolve, and Adobe apps?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. It ships 24 built-in and hosted Addon Packs with automatic page switching when you focus an app, backed by a universal macOS Menu Bar Clicker and a native CoreMIDI virtual MIDI port ('Mac Deck Studio') for <1 ms CC faders and transport control."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can it control Elgato Key Light, WLED, Philips Hue, OBS Studio, and Home Assistant directly?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Mac Deck Studio includes direct local LAN drivers for Elgato Key Light (power, brightness, 2900K-7000K color temperature), WLED strips, Philips Hue bridges, OBS Studio WebSocket v5, and Home Assistant REST APIs—with no cloud bridge required."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does the bundled MCP server work with Claude Desktop, Cursor, and Google Antigravity?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Mac Deck Studio bundles a zero-dependency MCP server (mac-deck-mcp.js) inside the app bundle so AI coding agents can push live build/test status tiles, chimes, and spoken alerts straight to your desk screen."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="#top">
+        <img class="brand-icon" src="icon.svg" alt="Mac Deck Studio icon" width="34" height="34">
+        <span>Mac Deck Studio</span>
+        <span class="brand-badge">v2.4.0 · MIT</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#packs">24 Addon Packs</a>
+        <a href="#mcp">AI &amp; MCP</a>
+        <a href="#security">Security</a>
+        <a href="#faq">FAQ</a>
+        <a class="nav-cta" href="https://github.com/affinity-ops/mac-deck-studio" rel="noopener noreferrer">GitHub Repo</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="eyebrow-dot" aria-hidden="true"></span>
+          <span>100% Free &amp; MIT Open-Source · Zero Cloud · Zero Runtime npm Deps</span>
+        </div>
+        <h1>
+          Turn Any iPad, Phone, or Tablet Into a <span class="gradient-text">Native macOS Stream Deck</span>
+        </h1>
+        <p class="hero-sub">
+          Visual macOS control surface, <strong>24 auto-switching Addon Packs</strong> (Adobe, Final Cut, DaVinci, Logic Pro, OBS v5, Home Assistant), direct <strong>Elgato / WLED / Hue</strong> studio lighting sliders, <strong>&lt;1 ms CoreMIDI</strong> virtual controller, PIN-paired <strong>iPad Web PWA</strong>, native <strong>Echo Show 5 / Android</strong> apps, and a bundled <strong>MCP server</strong>.
+        </p>
+
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/affinity-ops/mac-deck-studio/releases/download/v2.4.0/Mac-Deck-Studio-2.4.0-arm64.dmg" rel="noopener noreferrer">
+            <span>Download for Apple Silicon</span>
+            <span class="btn-sub">M1–M4 · arm64 DMG</span>
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/affinity-ops/mac-deck-studio/releases/download/v2.4.0/Mac-Deck-Studio-2.4.0-x64.dmg" rel="noopener noreferrer">
+            <span>Download for Intel Mac</span>
+            <span class="btn-sub">x64 DMG</span>
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/affinity-ops/mac-deck-studio/releases/latest" rel="noopener noreferrer">
+            <span>Android / Echo Show APKs &amp; Source</span>
+          </a>
+        </div>
+
+        <div class="brew-box" role="region" aria-label="Homebrew installation command">
+          <code class="brew-cmd"><span class="brew-prefix">$</span><span id="brew-install-cmd">brew install --cask --no-quarantine affinity-ops/tap/mac-deck-studio</span></code>
+          <button type="button" class="copy-btn" data-copy-target="brew-install-cmd" data-label="Copy">Copy</button>
+        </div>
+
+        <div class="meta-pills">
+          <span>macOS 11 Big Sur → macOS 15 Sequoia</span>
+          <span>•</span>
+          <span>iPad / iPhone / Any Browser via QR</span>
+          <span>•</span>
+          <span>56 KB Native Android &amp; Echo Show 5 Suite</span>
+          <span>•</span>
+          <span>By <a href="https://affinitysmartai.co.uk" rel="noopener noreferrer">Patrick Matthews (ASAI)</a></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Screenshot Showcase -->
+    <section class="showcase" aria-label="Application screenshots">
+      <div class="container">
+        <div class="tab-bar" role="tablist" aria-label="Screenshot views">
+          <button type="button" role="tab" aria-selected="true" class="tab-btn active" data-shot-tab="studio">Visual Deck Editor &amp; App Picker</button>
+          <button type="button" role="tab" aria-selected="false" class="tab-btn" data-shot-tab="symbols">Website Tiles &amp; Apple SF Symbols</button>
+          <button type="button" role="tab" aria-selected="false" class="tab-btn" data-shot-tab="about">Native macOS Architecture</button>
+        </div>
+
+        <div class="shot-frame">
+          <div class="shot-panel" data-shot-panel="studio">
+            <img src="screenshots/01-studio-main.png" alt="Mac Deck Studio visual grid editor showing live macOS control tiles, pages, and installed /Applications picker" width="1440" height="900">
+            <p class="shot-caption">Drag-and-drop visual grid studio with 1-click <code>/Applications</code> picker, 2×1 wide tiles, live status monitors, and touch sliders.</p>
+          </div>
+          <div class="shot-panel" data-shot-panel="symbols" hidden>
+            <img src="screenshots/02-website-symbol-editor.png" alt="Mac Deck Studio tile inspector with custom colors, Apple SF Symbols picker, and multi-step routine builder" width="1440" height="900" loading="lazy">
+            <p class="shot-caption">Native Apple SF Symbols rendering, custom tile themes, confirmation guards, and up to 12-step macro routines.</p>
+          </div>
+          <div class="shot-panel" data-shot-panel="about" hidden>
+            <img src="screenshots/03-about-asai.png" alt="About Mac Deck Studio dialog by Patrick Matthews at Affinity Smart AI" width="1440" height="900" loading="lazy">
+            <p class="shot-caption">Engineered on macOS in West Yorkshire by Patrick Matthews (<a href="https://affinitysmartai.co.uk" rel="noopener noreferrer">Affinity Smart AI</a>) — MIT licensed, zero cloud lock-in.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Features -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>Built for Creative Pros, Streamers, Developers &amp; Homelabs</h2>
+          <p>Everything runs locally over your LAN or USB with native macOS AppKit, CoreMIDI, CoreLocation, and Speech helpers.</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="card">
+            <span class="card-tag">iPad · iPhone · Any Browser</span>
+            <h3>PIN-Paired Web PWA + Instant QR</h3>
+            <p>Click <strong>iPad / QR</strong> in the top bar and point your tablet camera at the zero-dependency ISO QR code. Supports 2×1 wide tiles, touch faders, swipe pages, Safari fullscreen kiosk mode, and <code>HttpOnly; SameSite=Strict</code> session cookies.</p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">CoreMIDI + UDP OSC</span>
+            <h3>&lt;1 ms Virtual CoreMIDI Controller</h3>
+            <p>Registers a persistent <strong>"Mac Deck Studio"</strong> virtual MIDI port on macOS (universal <code>arm64</code> + <code>x86_64</code> N-API helper). Drive Logic Pro, Ableton Live, Lightroom (<code>MIDI2LR</code>), DaVinci Resolve, and stage OSC rigs with touch sliders.</p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">Zero Home Assistant Required</span>
+            <h3>Direct Studio Lighting Drivers</h3>
+            <p>Control <strong>Elgato Key Light / Ring Light</strong> (power, 0–100% brightness, 2900K–7000K temperature), <strong>WLED LED strips</strong> (presets &amp; hex RGB), and <strong>Philips Hue local bridges</strong> directly over private LAN.</p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">Universal Menu Clicker</span>
+            <h3>Auto-Switching App Pages</h3>
+            <p>Pages switch automatically when you focus Photoshop, Final Cut Pro, DaVinci Resolve, Logic Pro, Cursor, or VS Code—and trigger deeply nested macOS Menu Bar items even when an app has no keyboard shortcut.</p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">Streaming &amp; Smart Home</span>
+            <h3>OBS WebSocket v5 &amp; Home Assistant</h3>
+            <p>Built-in SHA-256 authenticated OBS v5 client (scenes, stream/record, audio mixer sliders, replay buffer, live <code>OBS Status</code> tile) alongside Home Assistant entity toggles, dimmers, and JSONPath live webhooks.</p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">Android &amp; LineageOS Echo Show 5</span>
+            <h3>Native Touch APK, Weather Clock &amp; Voice AI</h3>
+            <p>Ships a <code>&lt;1 ms</code> USB-Direct / Bonjour Android client with hardware-accelerated weather scenes (CoreLocation auto-detect) plus optional offline <strong>Vosk</strong> wake-word + <strong>Piper ONNX</strong> neural TTS + Ollama/Gemini/Groq/OpenAI voice satellite.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 24 Addon Packs Directory -->
+    <section id="packs" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>24 Ready-to-Use Addon Packs Included</h2>
+          <p>12 built-in packs + 12 hosted declarative <code>.addon.json</code> packs—installable in one click with offline fallback and zero arbitrary code execution.</p>
+        </div>
+
+        <div class="filter-bar" role="toolbar" aria-label="Filter addon packs by category">
+          <button type="button" class="filter-btn active" data-pack-filter="all">All Packs (24)</button>
+          <button type="button" class="filter-btn" data-pack-filter="creative">Creative, Video &amp; 3D (9)</button>
+          <button type="button" class="filter-btn" data-pack-filter="audio">Audio, MIDI &amp; OBS (6)</button>
+          <button type="button" class="filter-btn" data-pack-filter="hardware">Studio Lights &amp; Smart Home (3)</button>
+          <button type="button" class="filter-btn" data-pack-filter="dev">Dev, macOS &amp; Focus (6)</button>
+        </div>
+
+        <div class="pack-grid">
+          <!-- Creative, Video & 3D (9) -->
+          <article class="pack-card" data-pack-group="creative">
+            <div class="pack-top"><h3>Final Cut Pro</h3><span class="pack-badge">Video</span></div>
+            <p>Blade, Select, Snapping, Skimming, Range, Markers, Detach Audio, Render All &amp; Export Master.</p>
+          </article>
+          <article class="pack-card" data-pack-group="creative">
+            <div class="pack-top"><h3>DaVinci Resolve</h3><span class="pack-badge">Video</span></div>
+            <p>Instant Cut/Edit/Fusion/Color/Fairlight/Deliver page jumps, Blade, Grab Still &amp; Grade Bypass.</p>
+          </article>
+          <article class="pack-card" data-pack-group="creative">
+            <div class="pack-top"><h3>Adobe Premiere &amp; AE</h3><span class="pack-badge">Built-In</span></div>
+            <p>Razor, Ripple Delete, Add Edit, Markers, Render In-to-Out, Export Media &amp; timeline zoom.</p>
+          </article>
+          <article class="pack-card" data-pack-group="creative">
+            <div class="pack-top"><h3>Adobe Photoshop Pro</h3><span class="pack-badge">Built-In</span></div>
+            <p>New Layer, Merge Visible, Free Transform, Camera Raw Filter, Content-Aware Fill &amp; Quick Export.</p>
+          </article>
+          <article class="pack-card" data-pack-group="creative">
+            <div class="pack-top"><h3>Adobe Lightroom Classic</h3><span class="pack-badge">Built-In</span></div>
+            <p>Library/Develop modules, Star ratings, Pick/Reject flags, Auto Tone, Copy/Paste Settings &amp; Export.</p>
+          </article>
+          <article class="pack-card" data-pack-group="creative">
+            <div class="pack-top"><h3>Adobe Illustrator</h3><span class="pack-badge">Built-In</span></div>
+            <p>Outline view, Pathfinder/Align actions, Create Outlines, Artboards, Clipping Masks &amp; Export Screens.</p>
+          </article>
+          <article class="pack-card" data-pack-group="creative">
+            <div class="pack-top"><h3>Affinity Photo &amp; Designer</h3><span class="pack-badge">Creative</span></div>
+            <p>Auto-switches across Affinity Photo 2, Designer 2 &amp; Publisher 2: Merge Visible, Pen, Node &amp; Export.</p>
+          </article>
+          <article class="pack-card" data-pack-group="creative">
+            <div class="pack-top"><h3>Figma Design Pro</h3><span class="pack-badge">Design</span></div>
+            <p>Frame, Auto Layout, Create Component, Detach Instance, Outline Mode, Zoom Fit &amp; Menu Export.</p>
+          </article>
+          <article class="pack-card" data-pack-group="creative">
+            <div class="pack-top"><h3>Blender 3D Viewport</h3><span class="pack-badge">3D</span></div>
+            <p>Camera View, Shading Pie, Insert Keyframe, Render Frame, Extrude, Local View &amp; Frame Selected.</p>
+          </article>
+
+          <!-- Audio, MIDI & OBS (6) -->
+          <article class="pack-card" data-pack-group="audio">
+            <div class="pack-top"><h3>Logic Pro Studio</h3><span class="pack-badge">Pro Audio</span></div>
+            <p>Record, Cycle, Metronome, Low Latency Mode, Split at Playhead, Mixer, Smart Controls &amp; Bounce.</p>
+          </article>
+          <article class="pack-card" data-pack-group="audio">
+            <div class="pack-top"><h3>Ableton Live (OSC + Keys)</h3><span class="pack-badge">Pro Audio</span></div>
+            <p>Session/Arrangement toggle, Record, Quantize, Loop, Consolidate &amp; native AbletonOSC triggers.</p>
+          </article>
+          <article class="pack-card" data-pack-group="audio">
+            <div class="pack-top"><h3>CoreMIDI Virtual Surface</h3><span class="pack-badge">Built-In</span></div>
+            <p>Touch CC faders, Note pads &amp; Program Changes over the native macOS "Mac Deck Studio" MIDI port.</p>
+          </article>
+          <article class="pack-card" data-pack-group="audio">
+            <div class="pack-top"><h3>OBS Studio (WebSocket v5)</h3><span class="pack-badge">Built-In</span></div>
+            <p>Scene switching, Start/Stop Stream &amp; Record, Save Replay Buffer, Mic Mute &amp; live OBS Status tile.</p>
+          </article>
+          <article class="pack-card" data-pack-group="audio">
+            <div class="pack-top"><h3>Podcast &amp; Voiceover Desk</h3><span class="pack-badge">Pro Audio</span></div>
+            <p>Audition, Descript &amp; Audacity transport, Add Marker, Split Clip, Caffeine Awake &amp; Key Light On-Air.</p>
+          </article>
+          <article class="pack-card" data-pack-group="audio">
+            <div class="pack-top"><h3>OSC Audio &amp; Stage</h3><span class="pack-badge">Built-In</span></div>
+            <p>4-byte aligned UDP Open Sound Control packets for Reaper, QLab, Resolume Arena, TouchOSC &amp; X32.</p>
+          </article>
+
+          <!-- Studio Lights & Smart Home (3) -->
+          <article class="pack-card" data-pack-group="hardware">
+            <div class="pack-top"><h3>Studio Lights Direct Driver</h3><span class="pack-badge">Built-In</span></div>
+            <p>Elgato Key Light brightness &amp; Kelvin sliders, WLED strips, Philips Hue local bridge &amp; live status tile.</p>
+          </article>
+          <article class="pack-card" data-pack-group="hardware">
+            <div class="pack-top"><h3>Studio Lighting Presets</h3><span class="pack-badge">Hardware</span></div>
+            <p>One-tap On-Air, Warm Desk (3200K), Daylight (5600K), All Off, WLED Presets &amp; Hue scene triggers.</p>
+          </article>
+          <article class="pack-card" data-pack-group="hardware">
+            <div class="pack-top"><h3>Home Assistant LAN</h3><span class="pack-badge">Built-In</span></div>
+            <p>Toggle lights, switches, scripts &amp; scenes, drag smooth dimmer sliders, and read live sensor states.</p>
+          </article>
+
+          <!-- Dev, macOS & Focus (6) -->
+          <article class="pack-card" data-pack-group="dev">
+            <div class="pack-top"><h3>AI Coding IDE</h3><span class="pack-badge">Developer</span></div>
+            <p>Auto-switches for Google Antigravity, Cursor, VS Code &amp; Xcode: Command Palette, Terminal, Format &amp; Split.</p>
+          </article>
+          <article class="pack-card" data-pack-group="dev">
+            <div class="pack-top"><h3>macOS Pro Tricks</h3><span class="pack-badge">Built-In</span></div>
+            <p>Window Snapping (halves/quarters/maximize), Caffeine Keep-Awake, Audio Output Switcher &amp; Dark Mode.</p>
+          </article>
+          <article class="pack-card" data-pack-group="dev">
+            <div class="pack-top"><h3>Pomodoro &amp; Desk Focus</h3><span class="pack-badge">Built-In</span></div>
+            <p>Live 25m Focus / 50m Deep Work / 5m Break countdown tile with auto-Caffeine and spoken chimes.</p>
+          </article>
+          <article class="pack-card" data-pack-group="dev">
+            <div class="pack-top"><h3>Meetings &amp; Comms</h3><span class="pack-badge">Built-In</span></div>
+            <p>Universal Mic Mute, Camera Toggle, Screen Share &amp; Leave controls across Zoom, Teams, Discord &amp; Slack.</p>
+          </article>
+          <article class="pack-card" data-pack-group="dev">
+            <div class="pack-top"><h3>Browser Power Pack</h3><span class="pack-badge">Productivity</span></div>
+            <p>Arc, Safari, Chrome &amp; Brave: Reopen Tab, Private Window, DevTools, Hard Reload &amp; tab navigation.</p>
+          </article>
+          <article class="pack-card" data-pack-group="dev">
+            <div class="pack-top"><h3>Obsidian &amp; Notion</h3><span class="pack-badge">Productivity</span></div>
+            <p>Quick Switcher, Command Palette, Daily/New Note, Graph View, Vault Search, Focus Mode &amp; PDF Export.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- MCP & CLI Quick Setup -->
+    <section id="mcp" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>AI Agent Mission Control via Bundled MCP Server</h2>
+          <p>Connect Claude Desktop, Claude Code, Cursor, or Google Antigravity to push live build status tiles, approval alerts, and spoken notifications straight to your desk screen.</p>
+        </div>
+
+        <div class="split-grid">
+          <div class="code-card">
+            <div>
+              <div class="code-header">
+                <h3>MCP Client Config (<code>mcpServers</code>)</h3>
+                <button type="button" class="copy-btn" data-copy-target="mcp-json-code" data-label="Copy JSON">Copy JSON</button>
+              </div>
+              <pre class="code-block" id="mcp-json-code">{
+  "mcpServers": {
+    "mac-deck-studio": {
+      "command": "node",
+      "args": [
+        "/Applications/Mac Deck Studio.app/Contents/Resources/mac-deck-mcp.js"
+      ]
+    }
+  }
+}</pre>
+            </div>
+            <p class="shot-caption">Zero npm install needed — <code>mac-deck-mcp.js</code> ships inside the macOS app bundle.</p>
+          </div>
+
+          <div class="code-card">
+            <div>
+              <div class="code-header">
+                <h3>Echo Show 5 / Android USB-Direct Setup</h3>
+                <button type="button" class="copy-btn" data-copy-target="adb-code" data-label="Copy ADB">Copy ADB</button>
+              </div>
+              <pre class="code-block" id="adb-code">curl -LO https://github.com/affinity-ops/mac-deck-studio/releases/latest/download/MacDeckClient.apk
+adb install -r MacDeckClient.apk
+adb shell am start -n uk.co.affinitysmartai.macdeckclient/.MainActivity</pre>
+            </div>
+            <p class="shot-caption">Automatic <code>&lt;1 ms</code> USB Direct over <code>adb reverse</code> with seamless Bonjour Wi-Fi failover.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Security & Comparison -->
+    <section id="security" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>Hardened Local-First Security Architecture</h2>
+          <p>Designed by an AI security &amp; systems engineer—zero supply-chain bloat, fail-closed LAN boundaries, and automated security regression tests.</p>
+        </div>
+
+        <div class="table-wrap">
+          <table class="spec-table">
+            <thead>
+              <tr>
+                <th>Layer</th>
+                <th>Mac Deck Studio Guarantee</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Supply Chain</strong></td>
+                <td>Zero third-party runtime <code>npm</code> dependencies — pure Node.js built-ins + audited first-party Objective-C/C++ macOS helpers</td>
+                <td class="check-ok">Verified</td>
+              </tr>
+              <tr>
+                <td><strong>Electron Desktop UI</strong></td>
+                <td><code>contextIsolation: true</code>, <code>nodeIntegration: false</code>, <code>sandbox: true</code>, strict CSP, minimal typed IPC preload</td>
+                <td class="check-ok">Enforced</td>
+              </tr>
+              <tr>
+                <td><strong>iPad / Browser Web PWA</strong></td>
+                <td>6-digit Pairing PIN, <code>HttpOnly; SameSite=Strict</code> session cookies, CSRF-verified logout, fail-closed <code>/ws</code> auth, zero <code>innerHTML</code></td>
+                <td class="check-ok">Tested in CI</td>
+              </tr>
+              <tr>
+                <td><strong>Addon Manifests (<code>.addon.json</code>)</strong></td>
+                <td>Strictly declarative action allow-list — community packs cannot execute arbitrary shell scripts or traverse paths</td>
+                <td class="check-ok">Tested in CI</td>
+              </tr>
+              <tr>
+                <td><strong>SSRF &amp; LAN Guards</strong></td>
+                <td>OBS, OSC &amp; Studio Lights restricted to loopback / RFC1918 private LAN; Home Assistant &amp; Webhooks block cloud metadata IPs</td>
+                <td class="check-ok">Tested in CI</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>Frequently Asked Questions</h2>
+          <p>Quick answers on compatibility, iPad/Android setup, Gatekeeper, and Homebrew.</p>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>Is Mac Deck Studio really 100% free and open-source?</summary>
+            <p>Yes. Every desktop feature, all 24 Addon Packs, the iPad/Browser Web PWA, CoreMIDI virtual controller, Studio Lighting drivers, Android/Echo Show APKs, and MCP server are free under the MIT License with zero subscriptions or cloud accounts.</p>
+          </details>
+
+          <details class="faq-item">
+            <summary>Can I use my iPad or iPhone without installing anything from the App Store?</summary>
+            <p>Yes. Click <strong>iPad / QR</strong> inside Mac Deck Studio, scan the QR code with your camera, and enter the 6-digit PIN. Add it to your Home Screen in Safari for a distraction-free fullscreen touch deck.</p>
+          </details>
+
+          <details class="faq-item">
+            <summary>How do I open unsigned open-source builds on macOS Gatekeeper?</summary>
+            <p>Install via Homebrew with <code>brew install --cask --no-quarantine affinity-ops/tap/mac-deck-studio</code> to skip quarantine automatically, or if you downloaded the DMG directly, Right-click <strong>Mac Deck Studio.app</strong> → <strong>Open</strong> once (or run <code>xattr -cr "/Applications/Mac Deck Studio.app"</code>).</p>
+          </details>
+
+          <details class="faq-item">
+            <summary>Which Macs are supported?</summary>
+            <p>Both <strong>Apple Silicon (<code>arm64</code> — M1, M2, M3, M4)</strong> and <strong>Intel (<code>x64</code>)</strong> Macs running macOS 11 Big Sur through macOS 15 Sequoia, including universal native binaries for CoreMIDI, CoreLocation, and Speech.</p>
+          </details>
+
+          <details class="faq-item">
+            <summary>Does it work alongside physical hardware or DAWs like Logic Pro and Ableton Live?</summary>
+            <p>Yes. The built-in CoreMIDI helper exposes a standard macOS virtual MIDI input port named <strong>Mac Deck Studio</strong>, so you can map touch sliders and buttons directly inside Logic Pro, Ableton Live, DaVinci Resolve, Premiere Pro, or Lightroom (via MIDI2LR).</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>Mac Deck Studio</strong> · Created by <a href="https://affinitysmartai.co.uk" rel="noopener noreferrer">Patrick Matthews — Affinity Smart AI (ASAI)</a> · MIT License
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/affinity-ops/mac-deck-studio" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/affinity-ops/mac-deck-studio/releases/latest" rel="noopener noreferrer">Releases (DMG &amp; APK)</a>
+        <a href="https://github.com/affinity-ops/homebrew-tap" rel="noopener noreferrer">Homebrew Tap</a>
+        <a href="https://affinitysmartai.co.uk" rel="noopener noreferrer">Affinity Smart AI</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="site.js" defer></script>
+</body>
+</html>
