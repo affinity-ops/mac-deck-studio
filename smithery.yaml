@@ -1,0 +1,17 @@
+build:
+  dockerfile: Dockerfile
+
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties:
+      port:
+        type: number
+        description: Optional loopback port for Mac Deck Studio bridge (defaults to 8191).
+  commandFunction: |-
+    (config) => ({
+      command: 'node',
+      args: ['/app/mac-deck-mcp.js'],
+      env: config && config.port ? { MAC_DECK_PORT: String(config.port) } : {}
+    })
