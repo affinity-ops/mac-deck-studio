@@ -147,6 +147,25 @@ const TOOLS = [
   }
 ];
 
+const PROMPTS = [
+  {
+    name: "report_agent_status",
+    description: "Push a formatted build, test, or approval status summary to the user's Mac Deck Studio / Echo Show 5 desk display.",
+    arguments: [
+      {
+        name: "task",
+        description: "Short name of the active project or workflow.",
+        required: true
+      },
+      {
+        name: "outcome",
+        description: "Current state (ok, working, warning, needs_input, error).",
+        required: true
+      }
+    ]
+  }
+];
+
 function send(obj) {
   process.stdout.write(JSON.stringify(obj) + "\n");
 }
@@ -162,15 +181,61 @@ async function handleRequest(msg) {
         id,
         result: {
           protocolVersion: "2024-11-05",
-          capabilities: { tools: {} },
-          serverInfo: { name: "mac-deck-mcp", version: "2.1.0" }
+          capabilities: { tools: {}, prompts: {}, resources: {} },
+          serverInfo: { name: "mac-deck-mcp", version: "2.4.0" }
         }
       });
       return;
     }
 
+    if (method === "ping") {
+      send({ jsonrpc: "2.0", id, result: {} });
+      return;
+    }
+
     if (method === "tools/list") {
       send({ jsonrpc: "2.0", id, result: { tools: TOOLS } });
+      return;
+    }
+
+    if (method === "prompts/list") {
+      send({ jsonrpc: "2.0", id, result: { prompts: PROMPTS } });
+      return;
+    }
+
+    if (method === "prompts/get") {
+      const pName = params && params.name;
+      const pArgs = (params && params.arguments) || {};
+      if (pName !== "report_agent_status") {
+        send({ jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown prompt: " + pName } });
+        return;
+      }
+      send({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          description: "Push a live status update to Mac Deck Studio",
+          messages: [
+            {
+              role: "user",
+              content: {
+                type: "text",
+                text: `Call deck_show_status_page for task "${pArgs.task || "Build"}" with overallStatus "${pArgs.outcome || "ok"}" and a concise summary.`
+              }
+            }
+          ]
+        }
+      });
+      return;
+    }
+
+    if (method === "resources/list") {
+      send({ jsonrpc: "2.0", id, result: { resources: [] } });
+      return;
+    }
+
+    if (method === "resources/templates/list") {
+      send({ jsonrpc: "2.0", id, result: { resourceTemplates: [] } });
       return;
     }
 
