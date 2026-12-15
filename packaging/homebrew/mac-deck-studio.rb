@@ -1,9 +1,9 @@
 cask "mac-deck-studio" do
   arch arm: "arm64", intel: "x64"
 
-  version "2.4.0"
-  sha256 arm:   "03d6fb20ce90f3ec04a0801a3b2647e8cc13f82ae099d49956dd17ccf88459cc",
-         intel: "b490cba6aa29c393561187c236024345961dccc7ffc6c5881e22184290b7dd16"
+  version "2.4.1"
+  sha256 arm:   "d80fe91f51891f58ada1e599c598d05a45bbd985c465998b6ae9ad45b5a260c8",
+         intel: "28c92d068e1865ef0879bafb32ed78e482a16f32188c3fb7fcc31526831877d1"
 
   url "https://github.com/affinity-ops/mac-deck-studio/releases/download/v#{version}/Mac-Deck-Studio-#{version}-#{arch}.dmg"
   name "Mac Deck Studio"
