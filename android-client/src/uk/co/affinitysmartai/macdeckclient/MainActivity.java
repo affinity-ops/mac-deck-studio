@@ -49,7 +49,7 @@ public final class MainActivity extends Activity implements DeckWebSocketClient.
 
     private static final String DEFAULT_HOST = "192.168.0.229";
     private static final int DEFAULT_PORT = 8191;
-    private static final String APP_VERSION = "2.2.1";
+    private static final String APP_VERSION = "2.2.2";
 
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
 
@@ -296,7 +296,11 @@ public final class MainActivity extends Activity implements DeckWebSocketClient.
     protected void onResume() {
         super.onResume();
         applyImmersiveMode();
-        resetIdleTimer();
+        if (ambientOverlay != null && ambientOverlay.isShowing()) {
+            ambientOverlay.onHostResume();
+        } else {
+            resetIdleTimer();
+        }
         if (wsClient != null && !wsClient.isConnected()) {
             wsClient.reconnectNow();
         }

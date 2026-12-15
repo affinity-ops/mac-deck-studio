@@ -3,7 +3,7 @@
   "name": "io.github.affinity-ops/mac-deck-studio",
   "title": "Mac Deck Studio Companion Display & Status MCP",
   "description": "Push live build/test/approval status grids, toasts, chimes & Piper TTS alerts to an iPad Web PWA or Echo Show 5 desk display.",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "repository": {
     "url": "https://github.com/affinity-ops/mac-deck-studio",
     "source": "github"
@@ -11,7 +11,7 @@
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/affinity-ops/mac-deck-studio:2.4.0",
+      "identifier": "ghcr.io/affinity-ops/mac-deck-studio:2.4.1",
       "transport": {
         "type": "stdio"
       }

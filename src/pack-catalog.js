@@ -46,7 +46,7 @@ class PackCatalogService {
     }
     try {
       const resp = await fetch(`${CATALOG_BASE_URL}catalog.json`, {
-        headers: { Accept: "application/json", "User-Agent": "Mac-Deck-Studio/2.4.0" },
+        headers: { Accept: "application/json", "User-Agent": "Mac-Deck-Studio/2.4.1" },
         redirect: "error",
         signal: AbortSignal.timeout(5000)
       });
@@ -85,7 +85,7 @@ class PackCatalogService {
     // Try live GitHub hosted pack first so users always get the latest pack definitions
     try {
       const resp = await fetch(`${CATALOG_BASE_URL}${encodeURIComponent(cleanFile)}`, {
-        headers: { Accept: "application/json", "User-Agent": "Mac-Deck-Studio/2.4.0" },
+        headers: { Accept: "application/json", "User-Agent": "Mac-Deck-Studio/2.4.1" },
         redirect: "error",
         signal: AbortSignal.timeout(6000)
       });

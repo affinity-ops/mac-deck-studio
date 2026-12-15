@@ -103,6 +103,7 @@ public final class AmbientOverlayView extends FrameLayout {
         @Override
         public void run() {
             if (!active) return;
+            weatherBackdrop.ensureAnimating();
             refreshLocalClockAndTimers(true);
             long now = System.currentTimeMillis();
             long delay = 1000L - (now % 1000L) + 16L;
@@ -355,7 +356,10 @@ public final class AmbientOverlayView extends FrameLayout {
     }
 
     public void showAmbient() {
-        if (active) return;
+        if (active) {
+            weatherBackdrop.ensureAnimating();
+            return;
+        }
         active = true;
         previewIndex = -1;
         applyScene(liveScene);
@@ -364,6 +368,14 @@ public final class AmbientOverlayView extends FrameLayout {
         setVisibility(VISIBLE);
         weatherBackdrop.startAnimation();
         animate().alpha(1f).setDuration(280).start();
+        tickHandler.removeCallbacks(clockTicker);
+        tickHandler.postDelayed(clockTicker, 250L);
+    }
+
+    public void onHostResume() {
+        if (!active) return;
+        weatherBackdrop.ensureAnimating();
+        refreshLocalClockAndTimers(false);
         tickHandler.removeCallbacks(clockTicker);
         tickHandler.postDelayed(clockTicker, 250L);
     }
@@ -388,6 +400,9 @@ public final class AmbientOverlayView extends FrameLayout {
             if (previewIndex < 0) {
                 applyScene(liveScene);
             }
+        }
+        if (active) {
+            weatherBackdrop.ensureAnimating();
         }
         renderState();
     }

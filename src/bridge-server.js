@@ -959,7 +959,7 @@ class MacDeckBridgeServer {
     this.getVoiceSnapshot = options.getVoiceSnapshot || (() => null);
     this.onNetworkChange = options.onNetworkChange || (() => {});
     this.clientApkPath = options.clientApkPath || null;
-    this.clientApkVersion = options.clientApkVersion || "2.2.1";
+    this.clientApkVersion = options.clientApkVersion || "2.2.2";
     this._bonjourProc = null;
     this._savedMicVolume = 80;
     this._weatherFetchedAt = 0;

@@ -109,9 +109,10 @@ public final class WeatherBackdropView extends View {
     private Scene currentScene = Scene.CLEAR_NIGHT;
     private Scene previousScene = Scene.CLEAR_NIGHT;
     private long transitionStartMs = 0L;
-    private boolean animating = false;
+    private boolean desiredAnimating = false;
     private long lastFrameMs = 0L;
-    private float simTime = 0f;
+    private long lastDrawUptimeMs = 0L;
+    private double simTime = 0.0;
 
     // Cached sky gradient state
     private int cachedW = 0;
@@ -120,9 +121,9 @@ public final class WeatherBackdropView extends View {
     private int cachedMidColor = 0;
     private int cachedBotColor = 0;
 
-    // Storm lightning state
-    private float nextLightningAt = 4.2f;
-    private float lightningStartAt = -10f;
+    // Storm lightning state (64-bit double so multi-week/year uptimes never lose precision)
+    private double nextLightningAt = 4.2;
+    private double lightningStartAt = -10.0;
     private float lightningXFrac = 0.72f;
     private int lightningSeed = 1;
     private float activeLightningFlash = 0f;
@@ -238,26 +239,75 @@ public final class WeatherBackdropView extends View {
         previousScene = currentScene;
         currentScene = next;
         transitionStartMs = SystemClock.uptimeMillis();
-        if (animating) {
+        if (canRunFrames()) {
             postInvalidateOnAnimation();
         }
     }
 
     public void startAnimation() {
-        if (animating) return;
-        animating = true;
+        desiredAnimating = true;
         lastFrameMs = SystemClock.uptimeMillis();
-        postInvalidateOnAnimation();
+        if (canRunFrames()) {
+            postInvalidateOnAnimation();
+        }
     }
 
     public void stopAnimation() {
-        animating = false;
+        desiredAnimating = false;
+    }
+
+    /**
+     * Self-heals the Choreographer loop if Android/LineageOS ever drops an animation frame
+     * callback across display sleep/wake, surface recreation, or system UI overlays.
+     */
+    public void ensureAnimating() {
+        if (!canRunFrames()) return;
+        long now = SystemClock.uptimeMillis();
+        if (lastDrawUptimeMs == 0L || (now - lastDrawUptimeMs) > 450L) {
+            lastFrameMs = now;
+            postInvalidateOnAnimation();
+        }
+    }
+
+    private boolean canRunFrames() {
+        return desiredAnimating
+            && isAttachedToWindow()
+            && getWindowVisibility() == VISIBLE
+            && getVisibility() == VISIBLE
+            && isShown();
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (canRunFrames()) {
+            lastFrameMs = SystemClock.uptimeMillis();
+            postInvalidateOnAnimation();
+        }
     }
 
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
-        animating = false;
+        lastFrameMs = 0L;
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == VISIBLE && canRunFrames()) {
+            lastFrameMs = SystemClock.uptimeMillis();
+            postInvalidateOnAnimation();
+        }
+    }
+
+    @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility == VISIBLE && canRunFrames()) {
+            lastFrameMs = SystemClock.uptimeMillis();
+            postInvalidateOnAnimation();
+        }
     }
 
     private void initParticles() {
@@ -361,10 +411,11 @@ public final class WeatherBackdropView extends View {
         if (w <= 0 || h <= 0) return;
 
         long now = SystemClock.uptimeMillis();
+        lastDrawUptimeMs = now;
         if (lastFrameMs == 0L) lastFrameMs = now;
-        float dt = Math.min(0.06f, Math.max(0.001f, (now - lastFrameMs) / 1000f));
+        double dt = Math.min(0.06, Math.max(0.001, (now - lastFrameMs) / 1000.0));
         lastFrameMs = now;
-        if (animating) {
+        if (desiredAnimating) {
             simTime += dt;
         }
 
@@ -432,7 +483,7 @@ public final class WeatherBackdropView extends View {
         // 5. Gentle top/center legibility scrim so white clock typography always pops cleanly
         drawLegibilityScrim(canvas, w, h, isBrightDayScene(currentScene));
 
-        if (animating) {
+        if (canRunFrames()) {
             postInvalidateOnAnimation();
         }
     }
@@ -492,9 +543,9 @@ public final class WeatherBackdropView extends View {
                 float dx = 0f;
                 float dy = 0f;
                 if (swayMask > 0.001f) {
-                    float wave = (float) Math.sin(simTime * windFreq - u * 7.2f + v * 1.5f);
+                    float wave = (float) Math.sin(simTime * windFreq - u * 7.2 + v * 1.5);
                     dx = wave * dp(4.5f * windAmp) * swayMask;
-                    dy = (float) Math.cos(simTime * (windFreq * 0.85f) - u * 5.0f) * dp(1.2f * windAmp) * swayMask;
+                    dy = (float) Math.cos(simTime * (windFreq * 0.85) - u * 5.0) * dp(1.2f * windAmp) * swayMask;
                 }
                 meshVerts[idx++] = x + dx;
                 meshVerts[idx++] = y + dy;
@@ -538,7 +589,7 @@ public final class WeatherBackdropView extends View {
 
         // Subtle drifting cloud shadow sweeping across the hills on Partly Cloudy / Overcast days
         if (cur == Scene.PARTLY_CLOUDY_DAY || cur == Scene.OVERCAST_DAY) {
-            float shadowX = ((simTime * 0.035f) % 1.5f - 0.25f) * w;
+            float shadowX = ((float) ((simTime * 0.035) % 1.5) - 0.25f) * w;
             shaderPaint.setAlpha(255);
             shaderPaint.setShader(new RadialGradient(
                 shadowX, h * 0.78f, w * 0.36f,
@@ -656,9 +707,9 @@ public final class WeatherBackdropView extends View {
     private void drawFireflies(Canvas canvas, int w, int h, float alphaMul) {
         shaderPaint.setAlpha(255);
         for (int i = 0; i < FIREFLY_COUNT; i++) {
-            float fx = flyX[i] * w + dp(20f) * (float) Math.sin(simTime * flySpeed[i] * 0.55f + flyPhase[i]);
-            float fy = flyY[i] * h + dp(10f) * (float) Math.cos(simTime * flySpeed[i] * 0.75f + flyPhase[i]);
-            float glow = 0.25f + 0.75f * (0.5f + 0.5f * (float) Math.sin(simTime * (1.8f + flySpeed[i]) + flyPhase[i]));
+            float fx = flyX[i] * w + dp(20f) * (float) Math.sin(simTime * flySpeed[i] * 0.55 + flyPhase[i]);
+            float fy = flyY[i] * h + dp(10f) * (float) Math.cos(simTime * flySpeed[i] * 0.75 + flyPhase[i]);
+            float glow = 0.25f + 0.75f * (0.5f + 0.5f * (float) Math.sin(simTime * (1.8 + flySpeed[i]) + flyPhase[i]));
             float r = dp(9f + 4f * glow);
             shaderPaint.setShader(new RadialGradient(
                 fx, fy, r,
@@ -678,7 +729,7 @@ public final class WeatherBackdropView extends View {
     private void drawSunnySky(Canvas canvas, int w, int h, float alphaMul, boolean soft) {
         float sunX = w * 0.82f;
         float sunY = h * 0.19f;
-        float pulse = 0.5f + 0.5f * (float) Math.sin(simTime * 0.7f);
+        float pulse = 0.5f + 0.5f * (float) Math.sin(simTime * 0.7);
 
         float outerR = Math.max(w, h) * (soft ? 0.48f : 0.58f);
         int halo1 = withAlpha(Color.parseColor("#FDE68A"), (soft ? 72 : 115) * alphaMul);
@@ -694,7 +745,7 @@ public final class WeatherBackdropView extends View {
 
         canvas.save();
         canvas.translate(sunX, sunY);
-        canvas.rotate(simTime * 1.6f);
+        canvas.rotate((float) ((simTime * 1.6) % 360.0));
         int rayCount = 8;
         float rayLen = Math.max(w, h) * 0.56f;
         shaderPaint.setShader(new LinearGradient(
@@ -737,9 +788,9 @@ public final class WeatherBackdropView extends View {
         if (!soft) {
             fxPaint.setShader(null);
             for (int i = 0; i < BOKEH_COUNT; i++) {
-                float bx = ((bokehX[i] + simTime * bokehSpeed[i]) % 1.1f - 0.05f) * w;
-                float by = (bokehY[i] + 0.025f * (float) Math.sin(simTime * 0.6f + bokehPhase[i])) * h;
-                float shimmer = 0.45f + 0.55f * (float) Math.sin(simTime * 0.9f + bokehPhase[i]);
+                float bx = ((float) ((bokehX[i] + simTime * bokehSpeed[i]) % 1.1) - 0.05f) * w;
+                float by = (bokehY[i] + 0.025f * (float) Math.sin(simTime * 0.6 + bokehPhase[i])) * h;
+                float shimmer = 0.45f + 0.55f * (float) Math.sin(simTime * 0.9 + bokehPhase[i]);
                 fxPaint.setColor(withAlpha(Color.parseColor("#FEF9C3"), (12f + 18f * shimmer) * alphaMul));
                 canvas.drawCircle(bx, by, dp(bokehR[i]), fxPaint);
             }
@@ -771,7 +822,7 @@ public final class WeatherBackdropView extends View {
             }
         }
 
-        float cycle = simTime % 10.5f;
+        float cycle = (float) (simTime % 10.5);
         if (cycle < 0.65f) {
             float p = cycle / 0.65f;
             float startX = w * 0.62f;
@@ -828,8 +879,8 @@ public final class WeatherBackdropView extends View {
 
         int backCount = densityScale >= 0.9f ? 6 : 4;
         for (int i = 0; i < backCount; i++) {
-            float speed = (0.008f + (i % 3) * 0.003f) * (densityScale > 0.95f ? 1.2f : 1.0f);
-            float fracX = ((i * 0.27f + simTime * speed) % 1.45f) - 0.22f;
+            double speed = (0.008 + (i % 3) * 0.003) * (densityScale > 0.95f ? 1.2 : 1.0);
+            float fracX = (float) ((i * 0.27 + simTime * speed) % 1.45) - 0.22f;
             float cx = fracX * w;
             float cy = h * (0.11f + (i % 3) * 0.10f);
             float scale = (0.85f + (i % 3) * 0.22f) * (w / 480f);
@@ -838,8 +889,8 @@ public final class WeatherBackdropView extends View {
 
         int frontCount = densityScale >= 0.9f ? 5 : 3;
         for (int i = 0; i < frontCount; i++) {
-            float speed = 0.015f + (i % 2) * 0.006f;
-            float fracX = ((0.14f + i * 0.34f + simTime * speed) % 1.50f) - 0.25f;
+            double speed = 0.015 + (i % 2) * 0.006;
+            float fracX = (float) ((0.14 + i * 0.34 + simTime * speed) % 1.50) - 0.25f;
             float cx = fracX * w;
             float cy = h * (0.17f + (i % 2) * 0.12f);
             float scale = (0.95f + (i % 2) * 0.26f) * (w / 480f);
@@ -880,7 +931,7 @@ public final class WeatherBackdropView extends View {
     }
 
     private void drawOvercastSheen(Canvas canvas, int w, int h, float alphaMul, boolean isDay) {
-        float drift = (float) Math.sin(simTime * 0.35f) * w * 0.08f;
+        float drift = (float) Math.sin(simTime * 0.35) * w * 0.08f;
         shaderPaint.setAlpha(255);
         shaderPaint.setShader(new RadialGradient(
             w * 0.5f + drift, h * 0.18f, w * 0.65f,
@@ -901,9 +952,9 @@ public final class WeatherBackdropView extends View {
         int start = overGrass ? 2 : 0;
         int end = overGrass ? 5 : 2;
         for (int i = start; i < end; i++) {
-            float yCenter = h * (0.28f + i * 0.16f) + dp(7f) * (float) Math.sin(simTime * (0.28f + i * 0.07f) + i * 1.7f);
+            float yCenter = h * (0.28f + i * 0.16f) + dp(7f) * (float) Math.sin(simTime * (0.28 + i * 0.07) + i * 1.7);
             float bandH = h * (0.20f + (i % 2) * 0.07f);
-            float xShift = ((simTime * (0.018f + i * 0.005f) * (i % 2 == 0 ? 1f : -1f)) % 1f) * w;
+            float xShift = (float) ((simTime * (0.018 + i * 0.005) * (i % 2 == 0 ? 1.0 : -1.0)) % 1.0) * w;
             float peakAlpha = (isDay ? (48f + i * 9f) : (32f + i * 6f)) * alphaMul;
 
             shaderPaint.setShader(new LinearGradient(
@@ -933,7 +984,7 @@ public final class WeatherBackdropView extends View {
 
         for (int i = 0; i < n; i++) {
             float depth = rainDepth[i];
-            float yFrac = (rainY[i] + simTime * rainSpeed[i] * speedMul) % 1.18f - 0.12f;
+            float yFrac = (float) ((rainY[i] + simTime * rainSpeed[i] * speedMul) % 1.18) - 0.12f;
             float xFrac = (rainX[i] - yFrac * windSlope + 2f) % 1.15f - 0.05f;
             float x1 = xFrac * w;
             float y1 = yFrac * h;
@@ -950,7 +1001,7 @@ public final class WeatherBackdropView extends View {
         int spCount = Math.round(SPLASH_COUNT * splashStrength);
         strokePaint.setStrokeWidth(dp(1.0f));
         for (int i = 0; i < spCount; i++) {
-            float p = (simTime * 2.4f + splashPhase[i]) % 1f;
+            float p = (float) ((simTime * 2.4 + splashPhase[i]) % 1.0);
             if (p > 0.55f) continue;
             float t = p / 0.55f;
             float sx = splashX[i] * w;
@@ -980,10 +1031,10 @@ public final class WeatherBackdropView extends View {
             long mix = nextRand(lightningSeed * 7919L + 1337L);
             lightningXFrac = 0.18f + randFloat(mix) * 0.68f;
             mix = nextRand(mix);
-            nextLightningAt = simTime + 5.5f + randFloat(mix) * 5.0f;
+            nextLightningAt = simTime + 5.5 + randFloat(mix) * 5.0;
         }
 
-        float age = simTime - lightningStartAt;
+        float age = (float) (simTime - lightningStartAt);
         if (age < 0f || age > 0.65f) return;
 
         float flash = 0f;
@@ -1055,8 +1106,8 @@ public final class WeatherBackdropView extends View {
     private void drawSnow(Canvas canvas, int w, int h, float alphaMul, boolean isDay) {
         fxPaint.setShader(null);
         for (int i = 0; i < SNOW_COUNT; i++) {
-            float yFrac = (snowY[i] + simTime * snowSpeed[i]) % 1.12f - 0.06f;
-            float sway = snowDrift[i] * (float) Math.sin(simTime * 1.1f + snowPhase[i]);
+            float yFrac = (float) ((snowY[i] + simTime * snowSpeed[i]) % 1.12) - 0.06f;
+            float sway = snowDrift[i] * (float) Math.sin(simTime * 1.1 + snowPhase[i]);
             float xFrac = (snowX[i] + sway + 1f) % 1f;
             float x = xFrac * w;
             float y = yFrac * h;

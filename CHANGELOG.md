@@ -5,6 +5,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.4.1] — 2026-12-15
+
+### Fixed
+- **Echo Show 5 Multi-Day Ambient Weather Animation Freeze (`WeatherBackdropView.java`, `AmbientOverlayView.java`, `VoiceGlowBarView.java`, `MainActivity.java`, `MacDeckClient.apk` v2.2.2):**
+  - Replaced the 32-bit `float simTime` accumulator (which exhausted IEEE-754 single-precision mantissa steps at `2^19 = 524,288s` / ~4.83 days of cumulative Ambient Clock runtime, freezing weather motion) with 64-bit `double` simulation time and pre-cast `double` periodic/trigonometric phase reduction across all 14 weather scenes and the Always-On Voice Glow Bar.
+  - Added `onWindowVisibilityChanged` / `onAttachedToWindow` / `MainActivity.onResume` hooks plus a 1 Hz `ensureAnimating()` Choreographer self-healing check so display sleep/wake or window surface recreation on LineageOS resumes 60 Hz animation automatically.
+  - Bumped bundled `MacDeckClient.apk` and bridge `clientApkVersion` to `2.2.2` so connected `v2.2.1` Echo Show devices display the one-tap OTA **Update v2.2.2** button.
+
+---
+
 ## [2.4.0] — 2026-12-07
 
 ### Added

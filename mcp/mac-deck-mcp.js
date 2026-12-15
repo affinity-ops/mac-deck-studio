@@ -515,7 +515,7 @@ async function handleRequest(msg) {
         result: {
           protocolVersion: "2025-11-25",
           capabilities: { tools: {}, prompts: {}, resources: {} },
-          serverInfo: { name: "mac-deck-mcp", version: "2.4.0" },
+          serverInfo: { name: "mac-deck-mcp", version: "2.4.1" },
           instructions: SERVER_INSTRUCTIONS
         }
       });

@@ -1,7 +1,7 @@
 {
   "name": "mac-deck-studio",
   "productName": "Mac Deck Studio",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "Free, open-source macOS Stream Deck studio (Electron + native AppKit/CoreLocation helpers), Addon Pack engine (Adobe, OBS v5, Home Assistant, OSC, macOS Pro Tricks), built-in iPad/Browser Web PWA client, and native Android touch & voice suite — Created by Patrick Matthews at Affinity Smart AI (ASAI)",
   "author": "Patrick Matthews (Affinity Smart AI - https://affinitysmartai.co.uk)",
   "homepage": "https://affinitysmartai.co.uk",

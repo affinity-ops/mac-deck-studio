@@ -40,6 +40,22 @@ public final class VoiceGlowBarView extends View {
     }
 
     @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (mode != Mode.HIDDEN && getWindowVisibility() == VISIBLE) {
+            postInvalidateOnAnimation();
+        }
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (mode != Mode.HIDDEN && visibility == VISIBLE) {
+            postInvalidateOnAnimation();
+        }
+    }
+
+    @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         if (mode == Mode.HIDDEN) return;
@@ -48,9 +64,9 @@ public final class VoiceGlowBarView extends View {
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
-        float elapsed = (SystemClock.uptimeMillis() - startMs) / 1000f;
-        float pulse = 0.5f + 0.5f * (float) Math.sin(elapsed * (mode == Mode.SPEAKING ? 5.2f : 3.4f));
-        float sweep = 0.5f + 0.25f * (float) Math.sin(elapsed * 2.3f);
+        double elapsed = (SystemClock.uptimeMillis() - startMs) / 1000.0;
+        float pulse = 0.5f + 0.5f * (float) Math.sin(elapsed * (mode == Mode.SPEAKING ? 5.2 : 3.4));
+        float sweep = 0.5f + 0.25f * (float) Math.sin(elapsed * 2.3);
 
         int cOuter = Color.TRANSPARENT;
         int cMid = mode == Mode.SPEAKING ? Color.parseColor("#22C55E") : Color.parseColor("#00D2FF");
@@ -82,6 +98,8 @@ public final class VoiceGlowBarView extends View {
         ));
         canvas.drawRect(0f, h - barH, w, h, barPaint);
 
-        postInvalidateOnAnimation();
+        if (getWindowVisibility() == VISIBLE && isAttachedToWindow()) {
+            postInvalidateOnAnimation();
+        }
     }
 }

@@ -4,7 +4,7 @@
 [![Website](https://img.shields.io/badge/Website-affinity--ops.github.io-0A84FF?style=flat-square)](https://affinity-ops.github.io/mac-deck-studio/)
 [![Platform](https://img.shields.io/badge/macOS-Intel%20%26%20Apple%20Silicon-0A84FF?style=flat-square&logo=apple&logoColor=white)](https://github.com/affinity-ops/mac-deck-studio/releases/latest)
 [![Homebrew](https://img.shields.io/badge/Homebrew-affinity--ops%2Ftap-FBB040?style=flat-square&logo=homebrew&logoColor=white)](https://github.com/affinity-ops/homebrew-tap)
-[![Version](https://img.shields.io/badge/Version-2.4.0-5E5CE6?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-2.4.1-5E5CE6?style=flat-square)](CHANGELOG.md)
 [![Android Client](https://img.shields.io/badge/Android%20Client-Native%20APK-1DB954?style=flat-square)](android-client/MacDeckClient.apk)
 [![Online Packs](https://img.shields.io/badge/Addon%20Packs-24%20Built--In%20%2B%20Hosted-D97706?style=flat-square)](#1-addons-third-party-packs--hosted-online-catalog-v240)
 [![Web PWA](https://img.shields.io/badge/iPad%20%2F%20Browser-Built--In%20PWA%20%2B%20QR-0284C7?style=flat-square)](#2-ipad-iphone--any-browser-web-pwa--qr-pairing)
@@ -31,8 +31,8 @@ Or grab the ready-to-install macOS `.dmg` and Android APKs from **[GitHub Releas
 | Platform / Download | File |
 |---|---|
 | **Homebrew Cask (`arm64` & `x64`)** | `brew install --cask --no-quarantine affinity-ops/tap/mac-deck-studio` ([`affinity-ops/homebrew-tap`](https://github.com/affinity-ops/homebrew-tap)) |
-| **Intel Mac (`x64` · macOS 11+)** | [`Mac-Deck-Studio-2.4.0-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/latest) |
-| **Apple Silicon (`arm64` · M1–M4 · macOS 11+)** | [`Mac-Deck-Studio-2.4.0-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/latest) |
+| **Intel Mac (`x64` · macOS 11+)** | [`Mac-Deck-Studio-2.4.1-x64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/latest) |
+| **Apple Silicon (`arm64` · M1–M4 · macOS 11+)** | [`Mac-Deck-Studio-2.4.1-arm64.dmg`](https://github.com/affinity-ops/mac-deck-studio/releases/latest) |
 | **iPad / iPhone / Any Browser** | Built-in Web PWA served directly by Mac Deck Studio (scan **iPad / QR** in app!) |
 | **Echo Show 5 / Android Native Touch Client (`1.2 MB` w/ Weather Engine)** | [`MacDeckClient.apk`](android-client/MacDeckClient.apk) |
 | **Echo Show 5 / Android Voice Satellite (Optional)** | [`MacDeckVoice.apk`](android-voice/MacDeckVoice.apk) |

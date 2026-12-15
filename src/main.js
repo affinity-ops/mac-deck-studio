@@ -924,7 +924,7 @@ if (!gotSingleInstanceLock) {
       midiAddonPath: getResourcePath("mac-deck-midi.node"),
       bundledPacksDir: app.isPackaged ? path.join(process.resourcesPath, "packs") : path.join(__dirname, "..", "packs"),
       clientApkPath,
-      clientApkVersion: "2.2.1",
+      clientApkVersion: "2.2.2",
       initialAllowedIp: null,
       onChange: () => pushStatusToRenderer(),
       onVoiceTrigger: () => {
