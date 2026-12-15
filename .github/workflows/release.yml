@@ -32,6 +32,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/v')
         with:
+          generate_release_notes: true
           files: |
             dist/Mac-Deck-Studio-*.dmg
             android-client/MacDeckClient.apk
