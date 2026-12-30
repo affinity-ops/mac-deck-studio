@@ -42,7 +42,7 @@
   },
   "overrides": {
     "glob": "^15.0.3",
-    "minimatch": "^11.0.13",
+    "minimatch": "^11.0.31",
     "tar": "^8.1.8"
   },
   "build": {
